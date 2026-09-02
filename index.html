@@ -1,0 +1,2159 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<title>EASY MAP</title>
+<!-- ExcelJS carregado sob demanda apenas ao exportar (não bloqueia inicialização) -->
+<style>
+:root{
+  --verde:#1A6B3A;--verde-med:#2E8B57;--verde-claro:#E8F5ED;--verde-acc:#4CAF78;
+  --cinza:#F4F6F4;--cinza-esc:#6B7280;--borda:#D1D5DB;--branco:#FFFFFF;--preto:#1A1A1A;
+  --erro:#DC2626;--aviso:#F59E0B;--azul:#2563EB;--radius:12px;
+  --shadow:0 2px 12px rgba(0,0,0,.12);--font:'Segoe UI',system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+
+/* Estrutura principal: coluna flex que ocupa toda a tela */
+html, body {
+  height:100%;
+  width:100%;
+  overflow:hidden;              /* impede scroll no html/body */
+}
+body {
+  background:var(--cinza);
+  font-family:var(--font);
+  color:var(--preto);
+  display:flex;
+  flex-direction:column;
+}
+
+/* HEADER — estático no topo do flex */
+#header{
+  background:var(--verde);color:#fff;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:10px 16px;
+  flex-shrink:0;                /* nunca encolhe */
+  z-index:100;
+  box-shadow:0 2px 8px rgba(0,0,0,.25);
+}
+#header .logo{font-size:18px;font-weight:700;letter-spacing:.5px;}
+#header .logo span{color:var(--verde-acc);}
+.count-badge{background:var(--verde-acc);color:#fff;border-radius:20px;padding:2px 10px;font-size:13px;font-weight:600;}
+
+/* TABS — estático abaixo do header */
+#tabs{
+  flex-shrink:0;                /* nunca encolhe */
+  z-index:99;
+  display:flex;
+  background:#fff;
+  border-bottom:2px solid var(--borda);
+}
+.tab-btn{flex:1;padding:10px 4px;font-size:12px;font-weight:600;border:none;background:none;cursor:pointer;
+  color:var(--cinza-esc);display:flex;flex-direction:column;align-items:center;gap:2px;transition:color .2s;
+  touch-action:manipulation;}
+.tab-btn.active{color:var(--verde);border-bottom:3px solid var(--verde);}
+.tab-btn .ico{font-size:18px;}
+
+/* CONTENT — cresce para preencher o espaço restante e faz o scroll */
+#content{
+  flex:1 1 auto;               /* ocupa todo o espaço restante */
+  overflow-y:auto;             /* scroll vertical nativo */
+  overflow-x:hidden;
+  -webkit-overflow-scrolling:touch;  /* inércia iOS */
+  overscroll-behavior-y:contain;     /* não propaga scroll para o body */
+  position:relative;           /* sem fixed — scroll nativo funciona */
+}
+.view{display:none;padding:12px 12px 60px;} /* padding-bottom generoso */
+.view.active{display:block;}
+
+/* CAMERA CARD */
+.camera-card{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;margin-bottom:12px;}
+#preview-container{position:relative;background:#000;width:100%;
+  aspect-ratio:3/4;overflow:hidden;}
+#preview-video,#preview-canvas{
+  width:100%;height:100%;object-fit:cover;
+  transform-origin:center center;
+}
+#preview-canvas{display:none;}
+#gps-overlay{position:absolute;bottom:8px;left:8px;right:8px;background:rgba(0,0,0,.65);
+  border-radius:8px;padding:6px 10px;color:#fff;font-size:11px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+#gps-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;background:var(--aviso);animation:pulse 1.4s infinite;}
+#gps-dot.ok{background:var(--verde-acc);animation:none;}
+#gps-dot.err{background:var(--erro);animation:none;}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+#gps-text{flex:1;line-height:1.4;}
+#accuracy-bar-wrap{width:100%;background:rgba(255,255,255,.2);border-radius:4px;height:4px;margin-top:2px;}
+#accuracy-bar{height:4px;border-radius:4px;background:var(--verde-acc);width:0%;transition:width .5s;}
+
+/* FOTO COUNTER BADGE */
+#foto-counter-badge{
+  position:absolute;top:8px;right:8px;
+  background:var(--verde);color:#fff;border-radius:20px;
+  padding:3px 10px;font-size:12px;font-weight:700;
+  display:none;
+}
+
+/* CAMPOS */
+.field-overlay{padding:14px 14px 10px;display:flex;flex-direction:column;gap:12px;}
+.field-row{display:flex;flex-direction:column;gap:5px;}
+.field-label{
+  font-size:11px;font-weight:800;color:var(--verde);
+  text-transform:uppercase;letter-spacing:.6px;
+  display:flex;align-items:center;gap:5px;
+}
+.field-label::before{content:'';display:inline-block;width:3px;height:12px;
+  background:var(--verde);border-radius:2px;}
+.field-input{
+  width:100%;border:2px solid var(--borda);border-radius:10px;
+  padding:12px 14px;font-size:16px;font-family:var(--font);
+  background:var(--cinza);transition:border-color .2s,background .2s;
+  color:var(--preto);line-height:1.4;
+  touch-action:pan-y;
+}
+.field-input:focus{outline:none;border-color:var(--verde);background:#fff;
+  box-shadow:0 0 0 3px rgba(26,107,58,.1);}
+.field-input::placeholder{color:#bbb;font-size:14px;}
+.field-obs{min-height:72px;resize:none;font-family:var(--font);touch-action:pan-y;}
+
+/* BOTÕES */
+.btn{flex:1;padding:12px 8px;border:none;border-radius:var(--radius);font-size:14px;font-weight:700;
+  cursor:pointer;font-family:var(--font);display:flex;align-items:center;justify-content:center;
+  gap:6px;transition:opacity .15s,transform .1s;touch-action:manipulation;}
+.btn:active{opacity:.8;transform:scale(.97);}
+.btn-primary{background:var(--verde);color:#fff;}
+.btn-secondary{background:var(--cinza);color:var(--preto);border:1.5px solid var(--borda);}
+.btn-danger{background:var(--erro);color:#fff;}
+.btn-export{background:var(--azul);color:#fff;touch-action:manipulation;}
+.btn-warning{background:var(--aviso);color:#fff;}
+.btn-sm{font-size:12px;padding:8px 10px;flex:unset;border-radius:8px;}
+.cam-actions{display:flex;gap:8px;padding:0 12px 12px;}
+
+/* PONTO EM ABERTO (antes de finalizar) */
+#ponto-aberto{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);
+  margin-bottom:12px;overflow:hidden;display:none;}
+#ponto-aberto .pa-header{background:var(--verde);color:#fff;padding:10px 14px;
+  display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;}
+#ponto-aberto .pa-body{padding:10px 12px;display:flex;flex-direction:column;gap:8px;}
+.fotos-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;}
+.foto-thumb-wrap{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:var(--cinza);}
+.foto-thumb-wrap img{width:100%;height:100%;object-fit:cover;}
+.foto-del-btn{position:absolute;top:2px;right:2px;background:rgba(220,38,38,.85);color:#fff;
+  border:none;border-radius:50%;width:20px;height:20px;font-size:10px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;}
+.foto-add-slot{aspect-ratio:1;border-radius:8px;border:2px dashed var(--borda);
+  display:flex;align-items:center;justify-content:center;font-size:24px;cursor:pointer;
+  color:var(--cinza-esc);background:var(--cinza);transition:border-color .2s;}
+.foto-add-slot:active{border-color:var(--verde);}
+
+/* GPS CARD */
+.gps-card{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:14px;margin-bottom:12px;}
+.gps-card h3{font-size:13px;color:var(--cinza-esc);margin-bottom:8px;text-transform:uppercase;letter-spacing:.5px;}
+.gps-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.gps-item{background:var(--cinza);border-radius:8px;padding:8px 10px;}
+.gps-item .lbl{font-size:10px;color:var(--cinza-esc);text-transform:uppercase;letter-spacing:.4px;}
+.gps-item .val{font-size:15px;font-weight:700;color:var(--preto);margin-top:2px;font-variant-numeric:tabular-nums;}
+.gps-item .val.ok{color:var(--verde);}
+.gps-item .val.warn{color:var(--aviso);}
+.gps-item .val.err{color:var(--erro);}
+
+/* LISTA PONTOS */
+#pontos-list{display:flex;flex-direction:column;gap:10px;}
+.ponto-card{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;position:relative;touch-action:pan-y;}
+.ponto-card .pc-top{position:relative;width:100%;}
+.ponto-thumb{width:100%;height:220px;object-fit:cover;display:block;cursor:pointer;}
+.ponto-thumb-placeholder{width:100%;height:80px;background:var(--cinza);
+  display:flex;align-items:center;justify-content:center;font-size:36px;}
+.ponto-info{padding:10px 10px 6px;}
+.ponto-id{font-size:17px;font-weight:800;color:var(--verde);line-height:1.2;}
+.ponto-tipo{
+  font-size:13px;font-weight:600;color:var(--preto);
+  margin-top:5px;padding:4px 8px;
+  background:var(--verde-claro);border-radius:6px;
+  display:inline-block;
+}
+.ponto-obs{
+  font-size:13px;color:#374151;margin-top:6px;
+  line-height:1.55;white-space:pre-wrap;
+  background:#FFFBEB;border-left:3px solid var(--aviso);
+  padding:7px 10px;border-radius:0 6px 6px 0;
+}
+.ponto-info-bloco{
+  display:flex;flex-direction:column;gap:0;
+  margin-top:6px;border-top:1px solid var(--cinza);padding-top:6px;
+}
+.ponto-info-linha{
+  display:flex;align-items:flex-start;gap:6px;
+  font-size:12px;color:var(--cinza-esc);padding:3px 0;
+  font-variant-numeric:tabular-nums;line-height:1.4;
+}
+.ponto-info-linha .pil-icon{flex-shrink:0;font-size:13px;}
+.ponto-info-linha .pil-val{flex:1;word-break:break-all;}
+.ponto-dist{background:var(--verde-claro);color:var(--verde);font-size:12px;font-weight:700;
+  padding:3px 10px;border-radius:20px;display:inline-flex;align-items:center;gap:4px;margin-top:4px;}
+.foto-count-tag{background:#EEF2FF;color:#4338CA;font-size:12px;font-weight:700;
+  padding:3px 10px;border-radius:20px;display:inline-flex;align-items:center;gap:4px;margin-top:4px;margin-left:4px;}
+.ponto-actions{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--cinza);flex-wrap:wrap;}
+.ponto-num{position:absolute;top:8px;left:8px;background:var(--verde);color:#fff;
+  min-width:28px;height:28px;border-radius:14px;padding:0 8px;
+  font-size:13px;font-weight:800;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 2px 6px rgba(0,0,0,.3);z-index:2;}
+
+/* FOTOS EXPANDIDAS NO CARD */
+.fotos-expand{padding:6px 10px 10px;display:none;}
+.fotos-expand.open{display:block;}
+.fotos-expand-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;touch-action:pan-y;}
+.fotos-expand-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;cursor:pointer;}
+
+/* MAPA */
+#mapa-container{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;margin-bottom:12px;}
+#map-canvas{width:100%;height:320px;display:block;background:#e8f0e8;}
+#mapa-info{padding:10px 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+
+/* EXPORT */
+.export-card{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:16px;margin-bottom:12px;position:relative;}
+.export-card h3{font-size:14px;font-weight:700;margin-bottom:12px;color:var(--verde);}
+.export-grid{display:flex;flex-direction:column;gap:8px;}
+
+/* PROGRESS */
+#progress-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:300;
+  align-items:center;justify-content:center;flex-direction:column;gap:16px;}
+#progress-overlay.show{display:flex;}
+.progress-box{background:#fff;border-radius:var(--radius);padding:24px;width:280px;text-align:center;}
+.progress-box h3{font-size:15px;font-weight:700;color:var(--verde);margin-bottom:12px;}
+.progress-bar-wrap{background:var(--cinza);border-radius:8px;height:10px;overflow:hidden;}
+.progress-bar-fill{height:10px;background:var(--verde);border-radius:8px;transition:width .3s;width:0%;}
+.progress-label{font-size:12px;color:var(--cinza-esc);margin-top:8px;}
+
+/* TOAST */
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(80px);
+  background:var(--preto);color:#fff;padding:10px 20px;border-radius:24px;font-size:13px;
+  font-weight:600;z-index:999;transition:transform .3s ease;white-space:nowrap;max-width:90vw;text-align:center;}
+#toast.show{transform:translateX(-50%) translateY(0);}
+
+/* MODAL FOTO */
+#foto-modal{display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.92);
+  align-items:center;justify-content:center;flex-direction:column;gap:12px;}
+#foto-modal.open{display:flex;}
+#foto-modal img{max-width:95vw;max-height:72vh;border-radius:8px;object-fit:contain;}
+#foto-modal .modal-info{color:#fff;font-size:12px;text-align:center;padding:0 20px;line-height:1.6;}
+#modal-nav{display:flex;gap:12px;align-items:center;}
+#modal-nav button{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);
+  color:#fff;border-radius:8px;padding:8px 16px;font-size:13px;cursor:pointer;}
+
+/* EMPTY */
+.empty{text-align:center;padding:40px 20px;color:var(--cinza-esc);}
+.empty .ico{font-size:48px;margin-bottom:12px;}
+.empty p{font-size:14px;line-height:1.6;}
+</style>
+</head>
+<body>
+
+<div id="header">
+  <div class="logo">EASY <span>MAP</span></div>
+  <div style="display:flex;align-items:center;gap:10px;">
+    <span style="font-size:11px;opacity:.8">
+    <span class="count-badge" id="total-badge">0 pts</span>
+  </div>
+</div>
+
+<div id="tabs">
+  <button class="tab-btn active" onclick="switchTab('camera')" id="tab-camera"><span class="ico">📷</span>Capturar</button>
+  <button class="tab-btn" onclick="switchTab('pontos')" id="tab-pontos"><span class="ico">📍</span>Pontos</button>
+  <button class="tab-btn" onclick="switchTab('mapa')" id="tab-mapa"><span class="ico">🗺️</span>Mapa</button>
+  <button class="tab-btn" onclick="switchTab('export')" id="tab-export"><span class="ico">📤</span>Exportar</button>
+</div>
+
+<div id="content">
+
+  <!-- ABA CÂMERA -->
+  <div class="view active" id="view-camera">
+
+    <!-- BANNER GALERIA (aparece uma vez) -->
+    <div id="banner-galeria" style="background:#EEF2FF;border:1.5px solid #4338CA;border-radius:10px;
+      padding:10px 14px;margin-bottom:10px;font-size:12px;color:#1e1b4b;line-height:1.6;display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+        <b style="color:#4338CA;">📁 Onde as fotos são salvas?</b>
+        <button onclick="fecharBannerGaleria()" style="background:none;border:none;font-size:16px;cursor:pointer;color:#6B7280;padding:0 0 0 8px;">✕</button>
+      </div>
+      <div style="margin-top:4px;">
+        📱 <b>Android:</b> pasta <code>Downloads</code> — acesse pela Galeria ou Gerenciador de Arquivos.<br>
+        🍎 <b>iPhone/iPad:</b> toque em <b>📤</b> após cada foto para salvar em "Fotos" ou Arquivos.<br>
+        <span style="color:#6B7280;">As fotos também ficam dentro do app para exportar no Excel.</span>
+      </div>
+    </div>
+
+    <!-- PONTO EM ABERTO -->
+    <div id="ponto-aberto">
+      <div class="pa-header">
+        <span>📍</span>
+        <span id="pa-title">Ponto em aberto</span>
+        <span id="pa-foto-count" style="margin-left:auto;background:rgba(255,255,255,.2);
+          border-radius:20px;padding:2px 10px;font-size:12px;">0 fotos</span>
+      </div>
+      <div class="pa-body">
+        <div class="fotos-grid" id="pa-fotos-grid"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="adicionarFotoAoPonto()" style="flex:1;">📸 + Foto</button>
+          <button class="btn btn-warning" onclick="finalizarPonto()" style="flex:1;">✅ Finalizar</button>
+          <button class="btn btn-danger btn-sm" onclick="descartarPonto()">🗑️</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="camera-card">
+      <div id="preview-container">
+        <video id="preview-video" autoplay playsinline muted></video>
+        <canvas id="preview-canvas"></canvas>
+        <div id="foto-counter-badge"></div>
+        <div id="gps-overlay">
+          <div id="gps-dot"></div>
+          <div id="gps-text" style="display:flex;flex-direction:column;gap:2px;">
+            <span id="gps-status-txt">Aguardando GPS…</span>
+            <div id="accuracy-bar-wrap"><div id="accuracy-bar"></div></div>
+          </div>
+          <div style="text-align:right;line-height:1.4;font-size:10px;">
+            <div id="gps-lat">Lat: –</div>
+            <div id="gps-lon">Lon: –</div>
+          </div>
+        </div>
+      </div>
+      <div class="field-overlay">
+        <div class="field-row">
+          <label class="field-label" for="f-id">🏷️ ID do Ativo</label>
+          <input class="field-input" id="f-id"
+            placeholder="Ex: Poste-001, Trafo-023, URT-05…"
+            maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false"/>
+        </div>
+        <div class="field-row">
+          <label class="field-label" for="f-tipo">⚙️ Tipo / Categoria</label>
+          <input class="field-input" id="f-tipo"
+            placeholder="Ex: Poste MT, Transformador, Chave…"
+            maxlength="60" autocomplete="off" autocorrect="off"/>
+        </div>
+        <div class="field-row">
+          <label class="field-label" for="f-obs">📝 Observações</label>
+          <textarea class="field-input field-obs" id="f-obs"
+            placeholder="Descreva o estado do ativo, anomalias, referências ou qualquer informação relevante para o campo…"
+            maxlength="300" rows="3"></textarea>
+        </div>
+      </div>
+      <div class="cam-actions" style="flex-wrap:wrap;gap:8px;">
+        <button class="btn btn-secondary btn-sm" onclick="toggleCamera()" style="flex:0 0 auto;">🔄 Virar</button>
+        <button class="btn btn-primary" onclick="iniciarOuAdicionarFoto()" id="btn-capturar" style="flex:1;">📷 Foto + Ponto</button>
+        <button class="btn btn-secondary btn-sm" onclick="compartilharUltimaFoto()" id="btn-share" title="Compartilhar/salvar última foto (iOS)" style="flex:0 0 auto;">📤</button>
+      </div>
+      <!-- Botão "Só o Ponto" — registra sem foto -->
+      <div style="padding:0 12px 12px;">
+        <button class="btn btn-secondary" onclick="registrarSoPonto()" id="btn-so-ponto"
+          style="width:100%;border:2px dashed var(--verde);color:var(--verde);background:var(--verde-claro);font-size:14px;">
+          📍 Registrar Só o Ponto (sem foto)
+        </button>
+      </div>
+    </div>
+
+    <div class="gps-card">
+      <h3>🛰️ Status GPS — Alta Precisão</h3>
+      <div class="gps-grid">
+        <div class="gps-item">
+          <div class="lbl">Precisão média</div>
+          <div class="val" id="st-accuracy">–</div>
+        </div>
+        <div class="gps-item">
+          <div class="lbl">Precisão bruta</div>
+          <div class="val" id="st-raw">–</div>
+        </div>
+        <div class="gps-item">
+          <div class="lbl">Desvio padrão σ</div>
+          <div class="val" id="st-desvio">–</div>
+        </div>
+        <div class="gps-item">
+          <div class="lbl">Altitude</div>
+          <div class="val" id="st-altitude">–</div>
+        </div>
+        <div class="gps-item">
+          <div class="lbl">Amostras</div>
+          <div class="val" id="st-amostras">0 / 20</div>
+        </div>
+        <div class="gps-item">
+          <div class="lbl">Status</div>
+          <div class="val" id="st-ready">Aguardando…</div>
+        </div>
+      </div>
+      <!-- Mini-gráfico de convergência -->
+      <div style="margin-top:10px;">
+        <div style="font-size:10px;color:var(--cinza-esc);margin-bottom:4px;text-transform:uppercase;letter-spacing:.4px;">
+          📈 Convergência GPS (últimas 20 leituras)
+        </div>
+        <canvas id="gps-grafico" width="100%" height="52"
+          style="width:100%;height:52px;border-radius:6px;display:block;"></canvas>
+        <div style="display:flex;justify-content:space-between;font-size:9px;color:var(--cinza-esc);margin-top:2px;">
+          <span>← mais antigo</span>
+          <span style="color:#4CAF78;">── zona ideal (≤6m)</span>
+          <span>atual →</span>
+        </div>
+      </div>
+      <!-- Dica de precisão -->
+      <div id="gps-dica" style="margin-top:10px;padding:8px 10px;border-radius:8px;
+        background:var(--verde-claro);font-size:11px;color:var(--verde);line-height:1.5;display:none;">
+      </div>
+    </div>  </div>
+  </div>
+
+  <!-- ABA PONTOS -->
+  <div class="view" id="view-pontos">
+    <div style="display:flex;gap:8px;margin-bottom:12px;align-items:center;">
+      <span style="font-size:13px;font-weight:700;color:var(--verde);flex:1;">
+        📍 <span id="pontos-count">0</span> pontos registrados
+      </span>
+      <button class="btn btn-danger btn-sm" onclick="limparTodos()">🗑️ Limpar tudo</button>
+    </div>
+    <div id="pontos-list"></div>
+  </div>
+
+  <!-- ABA MAPA -->
+  <div class="view" id="view-mapa">
+    <div id="mapa-container">
+      <canvas id="map-canvas"></canvas>
+      <div id="mapa-info">
+        <span style="font-size:12px;color:var(--cinza-esc);flex:1;" id="mapa-resumo">Sem pontos para exibir.</span>
+        <button class="btn btn-secondary btn-sm" onclick="renderMapa()">🔄 Atualizar</button>
+      </div>
+    </div>
+    <div id="dist-card" class="gps-card" style="display:none;">
+      <h3>📏 Distâncias entre pontos consecutivos</h3>
+      <div id="dist-list" style="display:flex;flex-direction:column;gap:6px;margin-top:6px;"></div>
+    </div>
+  </div>
+
+  <!-- ABA EXPORTAR -->
+  <div class="view" id="view-export">
+    <div class="export-card">
+      <h3>📤 Exportar dados</h3>
+      <div class="export-grid">
+        <button class="btn btn-export" onclick="exportXLSX()">
+          📊 Excel (.xlsx) — com fotos embutidas por ponto
+        </button>
+        <button class="btn btn-export" style="background:#16A34A;" onclick="exportKML()">
+          🌍 KML — Google Earth / QGIS
+        </button>
+        <button class="btn btn-export" style="background:#7C3AED;" onclick="exportJSON()">
+          🗂️ JSON — backup completo (com fotos)
+        </button>
+      </div>
+    </div>
+    <div class="export-card">
+      <h3>📥 Importar backup</h3>
+      <p style="font-size:12px;color:var(--cinza-esc);margin-bottom:10px;">
+        Restaure um backup JSON exportado anteriormente.
+      </p>
+      <label class="btn btn-secondary" style="display:flex;justify-content:center;cursor:pointer;">
+        📂 Selecionar JSON
+        <input type="file" accept=".json" onchange="importJSON(event)" style="display:none;"/>
+      </label>
+    </div>
+    <div class="export-card">
+      <h3>ℹ️ Sobre o app</h3>
+      <p style="font-size:12px;color:var(--cinza-esc);line-height:1.7;">
+        <b>EASY MAP v2.0</b> — Mapeamento de Ativos offline<br>
+        <br>
+        ✅ Múltiplas fotos por ponto<br>
+        ✅ Excel exportado com fotos embutidas por ponto<br>
+        ✅ GPS com média ponderada de amostras<br>
+        ✅ Distância Haversine entre pontos<br>
+        ✅ Export: Excel (fotos), KML, JSON
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- PROGRESS -->
+<div id="progress-overlay">
+  <div class="progress-box">
+    <h3>⏳ Gerando Excel…</h3>
+    <div class="progress-bar-wrap"><div class="progress-bar-fill" id="progress-bar-fill"></div></div>
+    <div class="progress-label" id="progress-label">Preparando…</div>
+  </div>
+</div>
+
+<!-- MODAL FOTO -->
+<div id="foto-modal" onclick="handleModalClick(event)">
+  <img id="modal-img" src="" alt="Foto"/>
+  <div class="modal-info" id="modal-info"></div>
+  <div id="modal-nav">
+    <button onclick="navModal(-1);event.stopPropagation()">◀ Anterior</button>
+    <span id="modal-nav-count" style="color:#fff;font-size:12px;"></span>
+    <button onclick="navModal(1);event.stopPropagation()">Próxima ▶</button>
+  </div>
+  <button class="btn btn-secondary btn-sm" style="color:#fff;border-color:#fff;background:transparent;max-width:120px;"
+    onclick="closeFotoModal();event.stopPropagation()">✕ Fechar</button>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════
+// ESTADO GLOBAL
+// ═══════════════════════════════════════════
+let pontos = [];
+let pontoAberto = null;   // ponto em criação (antes de finalizar)
+let gpsPos = null;
+let gpsAmostras = [];
+let stream = null;
+let facingMode = 'environment';
+
+// Modal
+let modalPontoIdx = null;
+let modalFotoIdx  = null;
+
+// ── Configuração de precisão GPS ──────────────────────────────────────────
+const GPS_AMOSTRAS_ALVO   = 20;    // amostras para convergência
+const GPS_AMOSTRAS_MIN    = 5;     // mínimo para liberar captura
+const GPS_FILTRO_REJEITAR = 30;    // rejeita amostras piores que Xm
+const GPS_DESVIO_IDEAL    = 0.8;   // desvio padrão alvo (metros)
+const GPS_PREC_EXCELENTE  = 3;     // ≤3m  → verde escuro
+const GPS_PREC_BOM        = 6;     // ≤6m  → verde
+const GPS_PREC_ACEITAVEL  = 12;    // ≤12m → amarelo
+const GPS_PREC_RUIM       = 25;    // >25m → vermelho
+// Buffer deslizante e estado
+let gpsHistoricoAcc = [];          // histórico de accuracy para mini-gráfico
+let gpsEstavel      = false;       // true quando desvio padrão convergiu
+let gpsWatchId      = null;
+
+// ═══════════════════════════════════════════
+// TABS
+// ═══════════════════════════════════════════
+function switchTab(tab){
+  document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('view-'+tab).classList.add('active');
+  document.getElementById('tab-'+tab).classList.add('active');
+  if(tab==='mapa')   renderMapa();
+  if(tab==='pontos') renderPontos();
+}
+
+// ═══════════════════════════════════════════
+// CÂMERA
+// ═══════════════════════════════════════════
+async function startCamera(){
+  try{
+    if(stream) stream.getTracks().forEach(t=>t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({
+      video:{facingMode,width:{ideal:1920},height:{ideal:1080}},audio:false
+    });
+    const vid=document.getElementById('preview-video');
+    vid.srcObject=stream; vid.style.display='block';
+    document.getElementById('preview-canvas').style.display='none';
+  }catch(e){ toast('⚠️ Câmera: '+e.message); }
+}
+function toggleCamera(){ facingMode=facingMode==='environment'?'user':'environment'; startCamera(); }
+
+// ═══════════════════════════════════════════
+// GPS — MOTOR DE ALTA PRECISÃO
+// Estratégias: filtro de outliers, média ponderada,
+// desvio padrão, convergência, mini-gráfico
+// ═══════════════════════════════════════════
+function startGPS(){
+  if(!navigator.geolocation){ toast('GPS não suportado'); return; }
+  // Leitura cache rápida para mostrar posição inicial imediata
+  navigator.geolocation.getCurrentPosition(onGPSSuccess, ()=>{}, {
+    enableHighAccuracy:false, timeout:3000, maximumAge:8000
+  });
+  // Coleta contínua de alta precisão
+  gpsWatchId = navigator.geolocation.watchPosition(onGPSSuccess, onGPSError, {
+    enableHighAccuracy: true,
+    timeout:            15000,
+    maximumAge:         0        // nunca usa cache — sempre leitura nova
+  });
+}
+
+function onGPSSuccess(pos){
+  const { latitude, longitude, accuracy, altitude, speed, heading } = pos.coords;
+
+  // ── 1. FILTRO DE OUTLIERS ───────────────────────────────────────────────
+  // Rejeita leituras piores que o threshold (sinal multipath, tunneis, etc)
+  if(accuracy > GPS_FILTRO_REJEITAR && gpsAmostras.length > 0){
+    atualizarStatusGPS(); // só atualiza UI com aviso, não entra na média
+    return;
+  }
+
+  // ── 2. BUFFER DESLIZANTE ────────────────────────────────────────────────
+  // Guarda timestamp para detectar amostras antigas
+  gpsAmostras.push({ lat: latitude, lon: longitude, acc: accuracy, ts: Date.now() });
+  // Remove amostras com mais de 60 segundos (posição muito velha)
+  const agora = Date.now();
+  gpsAmostras = gpsAmostras.filter(s => agora - s.ts < 60000);
+  // Limita tamanho do buffer
+  if(gpsAmostras.length > GPS_AMOSTRAS_ALVO) gpsAmostras.shift();
+
+  // Histórico de accuracy para mini-gráfico (últimos 20)
+  gpsHistoricoAcc.push(Math.round(accuracy * 10) / 10);
+  if(gpsHistoricoAcc.length > 20) gpsHistoricoAcc.shift();
+
+  // ── 3. MÉDIA PONDERADA (peso = 1/acc²) ─────────────────────────────────
+  // Peso quadrático: leituras melhores têm influência muito maior
+  let wLat=0, wLon=0, wAcc=0, totalW=0;
+  gpsAmostras.forEach(s => {
+    const w = 1 / Math.max(s.acc * s.acc, 0.01);
+    wLat   += s.lat * w;
+    wLon   += s.lon * w;
+    wAcc   += s.acc * w;
+    totalW += w;
+  });
+  const mediaLat = wLat / totalW;
+  const mediaLon = wLon / totalW;
+  const mediaAcc = wAcc / totalW;
+
+  // ── 4. DESVIO PADRÃO DAS ÚLTIMAS N AMOSTRAS ────────────────────────────
+  // Mede dispersão: se baixo → posição convergiu → GPS estável
+  let desvioPadrao = 999;
+  if(gpsAmostras.length >= 5){
+    // Desvio padrão em metros (haversine entre cada amostra e a média)
+    const dists = gpsAmostras.map(s => {
+      const R = 6371000;
+      const dLat = (s.lat - mediaLat) * Math.PI / 180;
+      const dLon = (s.lon - mediaLon) * Math.PI / 180;
+      const a = Math.sin(dLat/2)**2 +
+                Math.cos(mediaLat*Math.PI/180) * Math.cos(s.lat*Math.PI/180) *
+                Math.sin(dLon/2)**2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    });
+    const meanDist = dists.reduce((a,b)=>a+b,0) / dists.length;
+    desvioPadrao = Math.sqrt(dists.reduce((a,b)=>a+(b-meanDist)**2,0) / dists.length);
+  }
+
+  // ── 5. CRITÉRIO DE ESTABILIDADE ─────────────────────────────────────────
+  // GPS considerado estável quando:
+  // - tem amostras suficientes E
+  // - desvio padrão abaixo do ideal E
+  // - precisão atual aceitável
+  gpsEstavel = (
+    gpsAmostras.length >= GPS_AMOSTRAS_MIN &&
+    desvioPadrao       <= GPS_DESVIO_IDEAL &&
+    mediaAcc           <= GPS_PREC_ACEITAVEL
+  );
+
+  // ── 6. POSIÇÃO FINAL ─────────────────────────────────────────────────────
+  gpsPos = {
+    lat:          mediaLat,
+    lon:          mediaLon,
+    accuracy:     Math.round(mediaAcc * 100) / 100,
+    raw_accuracy: accuracy,
+    altitude:     altitude,
+    desvioPadrao: Math.round(desvioPadrao * 100) / 100,
+    amostras:     gpsAmostras.length,
+    estavel:      gpsEstavel
+  };
+
+  atualizarStatusGPS();
+  // Throttle: re-renderiza mini-gráfico no máximo 1x por segundo
+  clearTimeout(window._grafTimer);
+  window._grafTimer = setTimeout(renderMiniGrafico, 1000);
+}
+
+function onGPSError(err){
+  document.getElementById('gps-dot').className = 'err';
+  document.getElementById('gps-status-txt').textContent = 'Erro GPS: ' + err.message;
+  document.getElementById('st-ready').textContent = 'Erro';
+  document.getElementById('st-ready').className = 'val err';
+}
+
+function qualidadeGPS(acc){
+  if(acc <= GPS_PREC_EXCELENTE)  return { label:'Excelente', cls:'ok',   cor:'#16A34A' };
+  if(acc <= GPS_PREC_BOM)        return { label:'Bom',       cls:'ok',   cor:'#4CAF78' };
+  if(acc <= GPS_PREC_ACEITAVEL)  return { label:'Aceitável', cls:'warn', cor:'#F59E0B' };
+  return                                { label:'Ruim',      cls:'err',  cor:'#DC2626' };
+}
+
+function atualizarStatusGPS(){
+  if(!gpsPos) return;
+  const acc    = gpsPos.accuracy;
+  const rawAcc = gpsPos.raw_accuracy || acc;
+  const qual   = qualidadeGPS(acc);
+  const desvio = gpsPos.desvioPadrao;
+  const n      = gpsPos.amostras;
+  const est    = gpsPos.estavel;
+
+  // Dot de status
+  const dot = document.getElementById('gps-dot');
+  dot.className = qual.cls;
+
+  // Barra de precisão (0m=100%, 25m=0%)
+  const bar = document.getElementById('accuracy-bar');
+  const pct = Math.max(0, Math.min(100, 100 - (acc / GPS_PREC_RUIM * 100)));
+  bar.style.width      = pct + '%';
+  bar.style.background = qual.cor;
+
+  // Texto overlay câmera
+  const emoji = est ? '✅' : (n >= GPS_AMOSTRAS_MIN ? '⏳' : '🔍');
+  document.getElementById('gps-status-txt').textContent =
+    `${emoji} ±${acc.toFixed(1)}m · σ${desvio < 999 ? desvio.toFixed(2)+'m' : '…'} · ${n}/${GPS_AMOSTRAS_ALVO}`;
+  document.getElementById('gps-lat').textContent = 'Lat: ' + gpsPos.lat.toFixed(8);
+  document.getElementById('gps-lon').textContent = 'Lon: ' + gpsPos.lon.toFixed(8);
+
+  // Cards de status detalhado
+  const accEl = document.getElementById('st-accuracy');
+  accEl.textContent = '±' + acc.toFixed(2) + ' m  [' + qual.label + ']';
+  accEl.className   = 'val ' + qual.cls;
+
+  const altEl = document.getElementById('st-altitude');
+  altEl.textContent = gpsPos.altitude != null ? gpsPos.altitude.toFixed(1) + ' m' : '–';
+
+  document.getElementById('st-amostras').textContent = n + ' / ' + GPS_AMOSTRAS_ALVO;
+
+  const rdEl = document.getElementById('st-ready');
+  if(est){
+    rdEl.textContent = '✅ Estável!';
+    rdEl.className   = 'val ok';
+  } else if(n >= GPS_AMOSTRAS_MIN){
+    rdEl.textContent = '⏳ Convergindo…';
+    rdEl.className   = 'val warn';
+  } else {
+    rdEl.textContent = `🔍 ${n}/${GPS_AMOSTRAS_MIN} amostras`;
+    rdEl.className   = 'val warn';
+  }
+
+  // Desvio padrão card extra
+  const sdEl = document.getElementById('st-desvio');
+  if(sdEl){
+    sdEl.textContent = desvio < 999 ? 'σ ' + desvio.toFixed(2) + ' m' : '…';
+    sdEl.className   = 'val ' + (desvio <= GPS_DESVIO_IDEAL ? 'ok' : desvio < 2 ? 'warn' : 'err');
+  }
+  const rawEl = document.getElementById('st-raw');
+  if(rawEl){
+    rawEl.textContent = '±' + rawAcc.toFixed(1) + ' m';
+    rawEl.className   = 'val ' + qualidadeGPS(rawAcc).cls;
+  }
+
+  // Dica contextual de melhoria
+  const dica = document.getElementById('gps-dica');
+  if(dica){
+    let msg = '';
+    if(acc > GPS_PREC_RUIM){
+      msg = '⚠️ Sinal muito fraco. Afaste-se de estruturas metálicas, telhados e prédios. Aguarde ao ar livre.';
+    } else if(acc > GPS_PREC_ACEITAVEL){
+      msg = '📡 Sinal fraco. Fique parado com o celular na vertical, tela para cima, longe de obstáculos.';
+    } else if(!est && n < GPS_AMOSTRAS_MIN){
+      msg = `🔍 Coletando amostras (${n}/${GPS_AMOSTRAS_MIN}). Permaneça parado para maior precisão.`;
+    } else if(!est){
+      msg = `⏳ Convergindo… σ=${desvio.toFixed(2)}m. Quanto menor o σ, mais precisa a coordenada final.`;
+    } else {
+      msg = `✅ GPS estável! Precisão ±${acc.toFixed(2)}m · σ=${desvio.toFixed(2)}m. Pode bater o ponto.`;
+    }
+    dica.textContent = msg;
+    dica.style.display = 'block';
+    dica.style.background = est ? '#dcfce7' : acc > GPS_PREC_ACEITAVEL ? '#fef3c7' : '#e0f2fe';
+    dica.style.color = est ? '#166534' : acc > GPS_PREC_ACEITAVEL ? '#92400e' : '#0c4a6e';
+  }
+
+  // Botão capturar: feedback visual de prontidão
+  atualizarBotaoCaptura();
+}
+
+function atualizarBotaoCaptura(){
+  const btn = document.getElementById('btn-capturar');
+  if(!btn) return;
+  if(!gpsPos){
+    btn.style.background = '#6B7280';
+    btn.innerHTML = '🔍 Aguardando GPS…';
+    return;
+  }
+  if(pontoAberto){
+    btn.style.background = '#2E8B57';
+    btn.innerHTML = '📸 + Foto';
+    return;
+  }
+  const est = gpsPos.estavel;
+  const acc = gpsPos.accuracy;
+  const qual = qualidadeGPS(acc);
+  if(est){
+    btn.style.background = '#1A6B3A';
+    btn.innerHTML = `📍 Bater Ponto  ✅ ±${acc.toFixed(1)}m`;
+  } else {
+    btn.style.background = qual.cor;
+    btn.innerHTML = `📍 Bater Ponto  ⏳ ±${acc.toFixed(1)}m`;
+  }
+}
+
+// Mini-gráfico de convergência GPS (canvas)
+function renderMiniGrafico(){
+  const canvas = document.getElementById('gps-grafico');
+  if(!canvas || gpsHistoricoAcc.length < 2) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0,0,W,H);
+
+  // Fundo
+  ctx.fillStyle = '#F4F6F4';
+  ctx.fillRect(0,0,W,H);
+
+  // Linha de referência: GPS_PREC_BOM
+  const maxVal = Math.max(...gpsHistoricoAcc, GPS_PREC_ACEITAVEL);
+  const toY = v => H - (v / maxVal * (H-4)) - 2;
+
+  // Zona verde (ideal)
+  ctx.fillStyle = 'rgba(74,207,120,0.15)';
+  ctx.fillRect(0, toY(GPS_PREC_BOM), W, H - toY(GPS_PREC_BOM));
+
+  // Linha de referência
+  ctx.strokeStyle = '#4CAF78';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3,2]);
+  ctx.beginPath();
+  ctx.moveTo(0, toY(GPS_PREC_BOM));
+  ctx.lineTo(W, toY(GPS_PREC_BOM));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Curva de accuracy
+  const step = W / (gpsHistoricoAcc.length - 1);
+  ctx.strokeStyle = gpsPos && gpsPos.estavel ? '#1A6B3A' : '#F59E0B';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  gpsHistoricoAcc.forEach((v,i) => {
+    const x = i * step, y = toY(v);
+    i === 0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  });
+  ctx.stroke();
+
+  // Valor atual
+  ctx.fillStyle = '#1A1A1A';
+  ctx.font = '9px Arial';
+  ctx.textAlign = 'right';
+  const last = gpsHistoricoAcc[gpsHistoricoAcc.length-1];
+  ctx.fillText('±'+last+'m', W-2, toY(last)-3);
+}
+
+// ═══════════════════════════════════════════
+// FLUXO PONTO: INICIAR → FOTOS → FINALIZAR
+// ═══════════════════════════════════════════
+function iniciarOuAdicionarFoto(){
+  if(pontoAberto){
+    // Já há ponto aberto — tira mais uma foto
+    adicionarFotoAoPonto();
+    return;
+  }
+  // Se havia ponto sem foto registrado via "Só o Ponto", não interfere
+  // Inicia novo ponto com foto
+  // Inicia novo ponto
+  if(!gpsPos){ toast('⚠️ GPS ainda não disponível. Aguarde…'); return; }
+  const id  =document.getElementById('f-id').value.trim()||'Ponto-'+(pontos.length+1);
+  const tipo=document.getElementById('f-tipo').value.trim();
+  const obs =document.getElementById('f-obs').value.trim();
+  pontoAberto={
+    id:Date.now(),seq:pontos.length+1,
+    label_id:id,label_tipo:tipo,label_obs:obs,
+    lat:gpsPos.lat,lon:gpsPos.lon,
+    accuracy:Math.round(gpsPos.accuracy*10)/10,
+    altitude:gpsPos.altitude,
+    timestamp:new Date().toISOString(),
+    fotos:[]
+  };
+  atualizarUIpontoAberto();
+  // Tira a primeira foto automaticamente
+  tirarFoto();
+  toast('📍 Ponto iniciado! Tire quantas fotos quiser.');
+}
+
+function adicionarFotoAoPonto(){
+  if(!pontoAberto){ toast('Inicie um ponto primeiro'); return; }
+  tirarFoto();
+}
+
+function tirarFoto(){
+  const vid    = document.getElementById('preview-video');
+  const canvas = document.getElementById('preview-canvas');
+  const ctx    = canvas.getContext('2d');
+
+  const vW = vid.videoWidth  || 1280;
+  const vH = vid.videoHeight || 720;
+
+  // ── MODO RETRATO: se o vídeo vier em paisagem, rotaciona 90° ──────────────
+  // Retrato = altura > largura
+  const estaEmPaisagem = vW > vH;
+  // Dimensões finais do canvas sempre em retrato
+  const W = estaEmPaisagem ? vH : vW;   // largura final = lado menor
+  const H = estaEmPaisagem ? vW : vH;   // altura final  = lado maior
+
+  canvas.width  = W;
+  canvas.height = H;
+
+  if(estaEmPaisagem){
+    // Rotaciona 90° no sentido horário para ficar em retrato
+    ctx.save();
+    ctx.translate(W, 0);          // move origem para canto superior direito
+    ctx.rotate(Math.PI / 2);      // gira 90°
+    ctx.drawImage(vid, 0, 0, vW, vH); // desenha vídeo já rotacionado
+    ctx.restore();
+  } else {
+    // Já está em retrato — desenha direto
+    ctx.drawImage(vid, 0, 0, W, H);
+  }
+
+  // Dados do ponto
+  const p    = pontoAberto;
+  const ID   = (p.label_id   || '').trim() || '(sem ID)';
+  const TIPO = (p.label_tipo || '').trim();
+  const OBS  = (p.label_obs  || '').trim();
+  const LAT  = p.lat.toFixed(7);
+  const LON  = p.lon.toFixed(7);
+  const PREC = String(p.accuracy) + ' m';
+  const ALT  = p.altitude != null ? p.altitude.toFixed(0) + ' m' : 'N/D';
+  const TS   = new Date().toLocaleString('pt-BR');
+  const FNUM = p.fotos.length + 1;
+
+  // Escala adaptativa: funciona em qualquer resolução
+  const ESC = W / 1280;
+  const PAD = Math.round(18 * ESC);
+
+  const F_ID   = Math.round(34 * ESC);
+  const F_SUB  = Math.round(24 * ESC);
+  const F_OBS  = Math.round(20 * ESC);
+  const F_GPS  = Math.round(19 * ESC);
+  const F_BAR  = Math.round(18 * ESC);
+  const LH_SUB = Math.round(32 * ESC);
+  const LH_OBS = Math.round(28 * ESC);
+
+  // Helper: retângulo arredondado
+  function rr(x,y,w,h,r,cor){
+    r = Math.min(r, w/2, h/2);
+    ctx.save();
+    ctx.fillStyle = cor;
+    ctx.beginPath();
+    ctx.moveTo(x+r, y);
+    ctx.lineTo(x+w-r, y);
+    ctx.quadraticCurveTo(x+w, y,   x+w, y+r);
+    ctx.lineTo(x+w, y+h-r);
+    ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+    ctx.lineTo(x+r, y+h);
+    ctx.quadraticCurveTo(x,   y+h, x,   y+h-r);
+    ctx.lineTo(x, y+r);
+    ctx.quadraticCurveTo(x,   y,   x+r, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Helper: texto com sombra
+  function txt(text, x, y, font, cor, align){
+    ctx.save();
+    ctx.font         = font;
+    ctx.fillStyle    = cor || '#FFFFFF';
+    ctx.textAlign    = align || 'left';
+    ctx.shadowColor  = 'rgba(0,0,0,0.75)';
+    ctx.shadowBlur   = Math.round(4 * ESC);
+    ctx.shadowOffsetX = Math.round(1 * ESC);
+    ctx.shadowOffsetY = Math.round(1 * ESC);
+    ctx.fillText(text, x, y);
+    ctx.restore();
+  }
+
+  // Helper: texto multilinha com quebra automática
+  function txtWrap(text, x, y, maxW, font, cor, lh){
+    ctx.save();
+    ctx.font = font;
+    ctx.fillStyle = cor || '#FFFFFF';
+    ctx.shadowColor  = 'rgba(0,0,0,0.75)';
+    ctx.shadowBlur   = Math.round(3 * ESC);
+    const words = text.split(' ');
+    let line = '';
+    let curY = y;
+    for(let i=0; i<words.length; i++){
+      const test = line ? line + ' ' + words[i] : words[i];
+      if(ctx.measureText(test).width > maxW && line){
+        ctx.fillText(line, x, curY);
+        line = words[i];
+        curY += lh;
+      } else { line = test; }
+    }
+    if(line) ctx.fillText(line, x, curY);
+    ctx.restore();
+    return curY + lh;
+  }
+
+  // ── ETIQUETA SUPERIOR ESQUERDA ────────────────────────────────────────────
+  const EW = Math.round(Math.min(W * 0.68, 700 * ESC));
+  const EX = PAD;
+  const EY = PAD;
+
+  // Pré-calcula altura: ID + TIPO + OBS (multilinha)
+  let eH = PAD + F_ID + PAD * 0.5;
+  if(TIPO) eH += LH_SUB;
+  if(OBS){
+    ctx.font = F_OBS + 'px Arial';
+    const wmax = EW - PAD * 2;
+    const words = OBS.split(' ');
+    let line = '';
+    let linhas = 1;
+    for(const w of words){
+      const t = line ? line+' '+w : w;
+      if(ctx.measureText(t).width > wmax && line){ linhas++; line=w; }
+      else line=t;
+    }
+    eH += linhas * LH_OBS + PAD * 0.5;
+  }
+  eH += PAD;
+
+  // Fundo semitransparente verde escuro
+  rr(EX, EY, EW, eH, Math.round(14*ESC), 'rgba(15,60,30,0.87)');
+
+  // Linha colorida lateral
+  rr(EX, EY, Math.round(6*ESC), eH, Math.round(3*ESC), '#4CAF78');
+
+  let cy = EY + PAD + F_ID;
+
+  // ID — fonte grande branca
+  txt(ID, EX + PAD * 1.3, cy, 'bold '+F_ID+'px Arial', '#FFFFFF');
+  cy += PAD * 0.6;
+
+  // TIPO — verde claro
+  if(TIPO){
+    cy += LH_SUB * 0.85;
+    txt('⚙  ' + TIPO, EX + PAD * 1.3, cy, 'bold '+F_SUB+'px Arial', '#86EFAC');
+  }
+
+  // OBS — amarelo, multilinha
+  if(OBS){
+    cy += LH_OBS;
+    if(TIPO) cy += PAD * 0.3;
+    const nextY = txtWrap(
+      '📝 ' + OBS,
+      EX + PAD * 1.3,
+      cy,
+      EW - PAD * 2.5,
+      F_OBS + 'px Arial',
+      '#FDE68A',
+      LH_OBS
+    );
+    cy = nextY;
+  }
+
+  // ── BLOCO GPS — canto inferior direito ────────────────────────────────────
+  const GW = Math.round(340 * ESC);
+  const GH = Math.round(108 * ESC);
+  const GX = W - GW - PAD;
+  const GY = H - GH - PAD;
+
+  rr(GX, GY, GW, GH, Math.round(12*ESC), 'rgba(0,0,0,0.75)');
+  rr(GX, GY, GW, Math.round(5*ESC), Math.round(3*ESC), '#4CAF78'); // topo verde
+
+  const gx = GX + PAD;
+  const lg = Math.round(F_GPS * 1.5);
+  txt('Lat: ' + LAT, gx, GY + F_GPS + PAD*0.6, 'bold '+F_GPS+'px monospace', '#FFFFFF');
+  txt('Lon: ' + LON, gx, GY + F_GPS + PAD*0.6 + lg, 'bold '+F_GPS+'px monospace', '#FFFFFF');
+  txt('±' + PREC + '  |  Alt: ' + ALT, gx, GY + F_GPS + PAD*0.6 + lg*2, F_GPS+'px Arial', '#86EFAC');
+
+  // ── BARRA INFERIOR — data/hora + número da foto ───────────────────────────
+  const BH = Math.round(40 * ESC);
+  const BY = H - BH;
+
+  rr(0, BY, W, BH, 0, 'rgba(0,0,0,0.65)');
+
+  txt('📅 ' + TS, PAD, BY + BH * 0.70, 'bold '+F_BAR+'px Arial', '#FFFFFF');
+
+  const fLabel = '📷 Foto ' + FNUM;
+  ctx.save();
+  ctx.font = 'bold ' + F_BAR + 'px Arial';
+  const fW = ctx.measureText(fLabel).width;
+  ctx.restore();
+  txt(fLabel, W - fW - PAD, BY + BH * 0.70, 'bold '+F_BAR+'px Arial', '#A7F3C0');
+
+  // ── QR CODE — metadados do ativo em texto puro ──────────────────────────────
+  // Payload compacto (≤80 bytes) → versão 5 (37×37) — legível por qualquer câmera
+  const qrData = [
+    'ID:'  + ID.slice(0, 20),
+    'TP:'  + (TIPO || '-').slice(0, 15),
+    'OB:'  + (OBS  || '-').slice(0, 20),
+    'LA:'  + p.lat.toFixed(6),
+    'LO:'  + p.lon.toFixed(6),
+    'PR:'  + p.accuracy + 'm',
+    'AL:'  + (p.altitude != null ? p.altitude.toFixed(0) + 'm' : '-'),
+    'F:'   + FNUM,
+  ].join('|');
+
+  // Tamanho do QR escalado pela resolução
+  const QR_SIZE = Math.round(160 * ESC);
+  const QR_X    = PAD;
+  const QR_Y    = BY - QR_SIZE - Math.round(22 * ESC); // espaço extra para legenda
+
+  desenharQR(ctx, qrData, QR_X, QR_Y, QR_SIZE);
+
+  // Legenda abaixo do QR
+  const MARG_QR  = Math.ceil(Math.round(160 * ESC) / (37) * 3); // mesma margem do QR
+  const legendaX = QR_X - MARG_QR;
+  const legendaY = QR_Y + QR_SIZE + MARG_QR;
+  const legendaW = QR_SIZE + MARG_QR * 2;
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.60)';
+  ctx.fillRect(legendaX, legendaY, legendaW, Math.round(18 * ESC));
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = Math.round(11 * ESC) + 'px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText('📍 Google Maps', legendaX + legendaW / 2, legendaY + Math.round(13 * ESC));
+  ctx.restore();
+
+  // ── Salva: gera JPEG com EXIF embutido ─────────────────────────────────────
+  const dataURL = canvas.toDataURL('image/jpeg', 0.88);
+
+  // Monta metadados EXIF com GPS, data e campos do ativo
+  const exifMeta = {
+    lat:      p.lat,
+    lon:      p.lon,
+    altitude: p.altitude,
+    accuracy: p.accuracy,
+    label_id:   ID,
+    label_tipo: TIPO,
+    label_obs:  OBS,
+    timestamp:  new Date().toISOString(),
+    fotoNum:    FNUM
+  };
+
+  // Injeta EXIF no JPEG e obtém novo dataURL com metadados
+  const dataURLcomEXIF = injetarEXIF(dataURL, exifMeta);
+
+  pontoAberto.fotos.push(dataURLcomEXIF);
+  atualizarUIpontoAberto();
+  salvarNaGaleria(dataURLcomEXIF, pontoAberto.label_id, FNUM);
+  toast('📸 Foto ' + FNUM + ' salva com GPS!');
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+// QR CODE — lib qrcode oficial (bundled, offline, 26KB minificado)
+// ═══════════════════════════════════════════════════════════════════════════
+!function t(e,n,r){function o(s,a){if(!n[s]){if(!e[s]){var u="function"==typeof require&&require;if(!a&&u)return u(s,!0);if(i)return i(s,!0);var c=new Error("Cannot find module '"+s+"'");throw c.code="MODULE_NOT_FOUND",c}var l=n[s]={exports:{}};e[s][0].call(l.exports,function(t){return o(e[s][1][t]||t)},l,l.exports,t,e,n,r)}return n[s].exports}for(var i="function"==typeof require&&require,s=0;s<r.length;s++)o(r[s]);return o}({1:[function(t,e,n){"use strict";var r={single_source_shortest_paths:function(t,e,n){var o={},i={};i[e]=0;var s,a,u,c,l,f,d,h=r.PriorityQueue.make();for(h.push(e,0);!h.empty();)for(u in a=(s=h.pop()).value,c=s.cost,l=t[a]||{})l.hasOwnProperty(u)&&(f=c+l[u],d=i[u],(void 0===i[u]||d>f)&&(i[u]=f,h.push(u,f),o[u]=a));if(void 0!==n&&void 0===i[n]){var g=["Could not find a path from ",e," to ",n,"."].join("");throw new Error(g)}return o},extract_shortest_path_from_predecessor_list:function(t,e){for(var n=[],r=e;r;)n.push(r),t[r],r=t[r];return n.reverse(),n},find_path:function(t,e,n){var o=r.single_source_shortest_paths(t,e,n);return r.extract_shortest_path_from_predecessor_list(o,n)},PriorityQueue:{make:function(t){var e,n=r.PriorityQueue,o={};for(e in t=t||{},n)n.hasOwnProperty(e)&&(o[e]=n[e]);return o.queue=[],o.sorter=t.sorter||n.default_sorter,o},default_sorter:function(t,e){return t.cost-e.cost},push:function(t,e){var n={value:t,cost:e};this.queue.push(n),this.queue.sort(this.sorter)},pop:function(){return this.queue.shift()},empty:function(){return 0===this.queue.length}}};void 0!==e&&(e.exports=r)},{}],2:[function(t,e,n){const r=t("./can-promise"),o=t("./core/qrcode"),i=t("./renderer/canvas"),s=t("./renderer/svg-tag.js");function a(t,e,n,i,s){const a=[].slice.call(arguments,1),u=a.length,c="function"==typeof a[u-1];if(!c&&!r())throw new Error("Callback required as last argument");if(!c){if(u<1)throw new Error("Too few arguments provided");return 1===u?(n=e,e=i=void 0):2!==u||e.getContext||(i=n,n=e,e=void 0),new Promise(function(r,s){try{const s=o.create(n,i);r(t(s,e,i))}catch(t){s(t)}})}if(u<2)throw new Error("Too few arguments provided");2===u?(s=n,n=e,e=i=void 0):3===u&&(e.getContext&&void 0===s?(s=i,i=void 0):(s=i,i=n,n=e,e=void 0));try{const r=o.create(n,i);s(null,t(r,e,i))}catch(t){s(t)}}n.create=o.create,n.toCanvas=a.bind(null,i.render),n.toDataURL=a.bind(null,i.renderToDataURL),n.toString=a.bind(null,function(t,e,n){return s.render(t,n)})},{"./can-promise":3,"./core/qrcode":19,"./renderer/canvas":26,"./renderer/svg-tag.js":27}],3:[function(t,e,n){e.exports=function(){return"function"==typeof Promise&&Promise.prototype&&Promise.prototype.then}},{}],4:[function(t,e,n){const r=t("./utils").getSymbolSize;n.getRowColCoords=function(t){if(1===t)return[];const e=Math.floor(t/7)+2,n=r(t),o=145===n?26:2*Math.ceil((n-13)/(2*e-2)),i=[n-7];for(let t=1;t<e-1;t++)i[t]=i[t-1]-o;return i.push(6),i.reverse()},n.getPositions=function(t){const e=[],r=n.getRowColCoords(t),o=r.length;for(let t=0;t<o;t++)for(let n=0;n<o;n++)0===t&&0===n||0===t&&n===o-1||t===o-1&&0===n||e.push([r[t],r[n]]);return e}},{"./utils":23}],5:[function(t,e,n){const r=t("./mode"),o=["0","1","2","3","4","5","6","7","8","9","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z"," ","$","%","*","+","-",".","/",":"];function i(t){this.mode=r.ALPHANUMERIC,this.data=t}i.getBitsLength=function(t){return 11*Math.floor(t/2)+t%2*6},i.prototype.getLength=function(){return this.data.length},i.prototype.getBitsLength=function(){return i.getBitsLength(this.data.length)},i.prototype.write=function(t){let e;for(e=0;e+2<=this.data.length;e+=2){let n=45*o.indexOf(this.data[e]);n+=o.indexOf(this.data[e+1]),t.put(n,11)}this.data.length%2&&t.put(o.indexOf(this.data[e]),6)},e.exports=i},{"./mode":16}],6:[function(t,e,n){function r(){this.buffer=[],this.length=0}r.prototype={get:function(t){const e=Math.floor(t/8);return 1==(this.buffer[e]>>>7-t%8&1)},put:function(t,e){for(let n=0;n<e;n++)this.putBit(1==(t>>>e-n-1&1))},getLengthInBits:function(){return this.length},putBit:function(t){const e=Math.floor(this.length/8);this.buffer.length<=e&&this.buffer.push(0),t&&(this.buffer[e]|=128>>>this.length%8),this.length++}},e.exports=r},{}],7:[function(t,e,n){function r(t){if(!t||t<1)throw new Error("BitMatrix size must be defined and greater than 0");this.size=t,this.data=new Uint8Array(t*t),this.reservedBit=new Uint8Array(t*t)}r.prototype.set=function(t,e,n,r){const o=t*this.size+e;this.data[o]=n,r&&(this.reservedBit[o]=!0)},r.prototype.get=function(t,e){return this.data[t*this.size+e]},r.prototype.xor=function(t,e,n){this.data[t*this.size+e]^=n},r.prototype.isReserved=function(t,e){return this.reservedBit[t*this.size+e]},e.exports=r},{}],8:[function(t,e,n){const r=t("./mode");function o(t){this.mode=r.BYTE,this.data="string"==typeof t?(new TextEncoder).encode(t):new Uint8Array(t)}o.getBitsLength=function(t){return 8*t},o.prototype.getLength=function(){return this.data.length},o.prototype.getBitsLength=function(){return o.getBitsLength(this.data.length)},o.prototype.write=function(t){for(let e=0,n=this.data.length;e<n;e++)t.put(this.data[e],8)},e.exports=o},{"./mode":16}],9:[function(t,e,n){const r=t("./error-correction-level"),o=[1,1,1,1,1,1,1,1,1,1,2,2,1,2,2,4,1,2,4,4,2,4,4,4,2,4,6,5,2,4,6,6,2,5,8,8,4,5,8,8,4,5,8,11,4,8,10,11,4,9,12,16,4,9,16,16,6,10,12,18,6,10,17,16,6,11,16,19,6,13,18,21,7,14,21,25,8,16,20,25,8,17,23,25,9,17,23,34,9,18,25,30,10,20,27,32,12,21,29,35,12,23,34,37,12,25,34,40,13,26,35,42,14,28,38,45,15,29,40,48,16,31,43,51,17,33,45,54,18,35,48,57,19,37,51,60,19,38,53,63,20,40,56,66,21,43,59,70,22,45,62,74,24,47,65,77,25,49,68,81],i=[7,10,13,17,10,16,22,28,15,26,36,44,20,36,52,64,26,48,72,88,36,64,96,112,40,72,108,130,48,88,132,156,60,110,160,192,72,130,192,224,80,150,224,264,96,176,260,308,104,198,288,352,120,216,320,384,132,240,360,432,144,280,408,480,168,308,448,532,180,338,504,588,196,364,546,650,224,416,600,700,224,442,644,750,252,476,690,816,270,504,750,900,300,560,810,960,312,588,870,1050,336,644,952,1110,360,700,1020,1200,390,728,1050,1260,420,784,1140,1350,450,812,1200,1440,480,868,1290,1530,510,924,1350,1620,540,980,1440,1710,570,1036,1530,1800,570,1064,1590,1890,600,1120,1680,1980,630,1204,1770,2100,660,1260,1860,2220,720,1316,1950,2310,750,1372,2040,2430];n.getBlocksCount=function(t,e){switch(e){case r.L:return o[4*(t-1)+0];case r.M:return o[4*(t-1)+1];case r.Q:return o[4*(t-1)+2];case r.H:return o[4*(t-1)+3];default:return}},n.getTotalCodewordsCount=function(t,e){switch(e){case r.L:return i[4*(t-1)+0];case r.M:return i[4*(t-1)+1];case r.Q:return i[4*(t-1)+2];case r.H:return i[4*(t-1)+3];default:return}}},{"./error-correction-level":10}],10:[function(t,e,n){n.L={bit:1},n.M={bit:0},n.Q={bit:3},n.H={bit:2},n.isValid=function(t){return t&&void 0!==t.bit&&t.bit>=0&&t.bit<4},n.from=function(t,e){if(n.isValid(t))return t;try{return function(t){if("string"!=typeof t)throw new Error("Param is not a string");switch(t.toLowerCase()){case"l":case"low":return n.L;case"m":case"medium":return n.M;case"q":case"quartile":return n.Q;case"h":case"high":return n.H;default:throw new Error("Unknown EC Level: "+t)}}(t)}catch(t){return e}}},{}],11:[function(t,e,n){const r=t("./utils").getSymbolSize;n.getPositions=function(t){const e=r(t);return[[0,0],[e-7,0],[0,e-7]]}},{"./utils":23}],12:[function(t,e,n){const r=t("./utils"),o=r.getBCHDigit(1335);n.getEncodedBits=function(t,e){const n=t.bit<<3|e;let i=n<<10;for(;r.getBCHDigit(i)-o>=0;)i^=1335<<r.getBCHDigit(i)-o;return 21522^(n<<10|i)}},{"./utils":23}],13:[function(t,e,n){const r=new Uint8Array(512),o=new Uint8Array(256);!function(){let t=1;for(let e=0;e<255;e++)r[e]=t,o[t]=e,t<<=1,256&t&&(t^=285);for(let t=255;t<512;t++)r[t]=r[t-255]}(),n.log=function(t){if(t<1)throw new Error("log("+t+")");return o[t]},n.exp=function(t){return r[t]},n.mul=function(t,e){return 0===t||0===e?0:r[o[t]+o[e]]}},{}],14:[function(t,e,n){const r=t("./mode"),o=t("./utils");function i(t){this.mode=r.KANJI,this.data=t}i.getBitsLength=function(t){return 13*t},i.prototype.getLength=function(){return this.data.length},i.prototype.getBitsLength=function(){return i.getBitsLength(this.data.length)},i.prototype.write=function(t){let e;for(e=0;e<this.data.length;e++){let n=o.toSJIS(this.data[e]);if(n>=33088&&n<=40956)n-=33088;else{if(!(n>=57408&&n<=60351))throw new Error("Invalid SJIS character: "+this.data[e]+"\nMake sure your charset is UTF-8");n-=49472}n=192*(n>>>8&255)+(255&n),t.put(n,13)}},e.exports=i},{"./mode":16,"./utils":23}],15:[function(t,e,n){n.Patterns={PATTERN000:0,PATTERN001:1,PATTERN010:2,PATTERN011:3,PATTERN100:4,PATTERN101:5,PATTERN110:6,PATTERN111:7};const r=3,o=3,i=40,s=10;function a(t,e,r){switch(t){case n.Patterns.PATTERN000:return(e+r)%2==0;case n.Patterns.PATTERN001:return e%2==0;case n.Patterns.PATTERN010:return r%3==0;case n.Patterns.PATTERN011:return(e+r)%3==0;case n.Patterns.PATTERN100:return(Math.floor(e/2)+Math.floor(r/3))%2==0;case n.Patterns.PATTERN101:return e*r%2+e*r%3==0;case n.Patterns.PATTERN110:return(e*r%2+e*r%3)%2==0;case n.Patterns.PATTERN111:return(e*r%3+(e+r)%2)%2==0;default:throw new Error("bad maskPattern:"+t)}}n.isValid=function(t){return null!=t&&""!==t&&!isNaN(t)&&t>=0&&t<=7},n.from=function(t){return n.isValid(t)?parseInt(t,10):void 0},n.getPenaltyN1=function(t){const e=t.size;let n=0,o=0,i=0,s=null,a=null;for(let u=0;u<e;u++){o=i=0,s=a=null;for(let c=0;c<e;c++){let e=t.get(u,c);e===s?o++:(o>=5&&(n+=r+(o-5)),s=e,o=1),e=t.get(c,u),e===a?i++:(i>=5&&(n+=r+(i-5)),a=e,i=1)}o>=5&&(n+=r+(o-5)),i>=5&&(n+=r+(i-5))}return n},n.getPenaltyN2=function(t){const e=t.size;let n=0;for(let r=0;r<e-1;r++)for(let o=0;o<e-1;o++){const e=t.get(r,o)+t.get(r,o+1)+t.get(r+1,o)+t.get(r+1,o+1);4!==e&&0!==e||n++}return n*o},n.getPenaltyN3=function(t){const e=t.size;let n=0,r=0,o=0;for(let i=0;i<e;i++){r=o=0;for(let s=0;s<e;s++)r=r<<1&2047|t.get(i,s),s>=10&&(1488===r||93===r)&&n++,o=o<<1&2047|t.get(s,i),s>=10&&(1488===o||93===o)&&n++}return n*i},n.getPenaltyN4=function(t){let e=0;const n=t.data.length;for(let r=0;r<n;r++)e+=t.data[r];return Math.abs(Math.ceil(100*e/n/5)-10)*s},n.applyMask=function(t,e){const n=e.size;for(let r=0;r<n;r++)for(let o=0;o<n;o++)e.isReserved(o,r)||e.xor(o,r,a(t,o,r))},n.getBestMask=function(t,e){const r=Object.keys(n.Patterns).length;let o=0,i=1/0;for(let s=0;s<r;s++){e(s),n.applyMask(s,t);const r=n.getPenaltyN1(t)+n.getPenaltyN2(t)+n.getPenaltyN3(t)+n.getPenaltyN4(t);n.applyMask(s,t),r<i&&(i=r,o=s)}return o}},{}],16:[function(t,e,n){const r=t("./version-check"),o=t("./regex");n.NUMERIC={id:"Numeric",bit:1,ccBits:[10,12,14]},n.ALPHANUMERIC={id:"Alphanumeric",bit:2,ccBits:[9,11,13]},n.BYTE={id:"Byte",bit:4,ccBits:[8,16,16]},n.KANJI={id:"Kanji",bit:8,ccBits:[8,10,12]},n.MIXED={bit:-1},n.getCharCountIndicator=function(t,e){if(!t.ccBits)throw new Error("Invalid mode: "+t);if(!r.isValid(e))throw new Error("Invalid version: "+e);return e>=1&&e<10?t.ccBits[0]:e<27?t.ccBits[1]:t.ccBits[2]},n.getBestModeForData=function(t){return o.testNumeric(t)?n.NUMERIC:o.testAlphanumeric(t)?n.ALPHANUMERIC:o.testKanji(t)?n.KANJI:n.BYTE},n.toString=function(t){if(t&&t.id)return t.id;throw new Error("Invalid mode")},n.isValid=function(t){return t&&t.bit&&t.ccBits},n.from=function(t,e){if(n.isValid(t))return t;try{return function(t){if("string"!=typeof t)throw new Error("Param is not a string");switch(t.toLowerCase()){case"numeric":return n.NUMERIC;case"alphanumeric":return n.ALPHANUMERIC;case"kanji":return n.KANJI;case"byte":return n.BYTE;default:throw new Error("Unknown mode: "+t)}}(t)}catch(t){return e}}},{"./regex":21,"./version-check":24}],17:[function(t,e,n){const r=t("./mode");function o(t){this.mode=r.NUMERIC,this.data=t.toString()}o.getBitsLength=function(t){return 10*Math.floor(t/3)+(t%3?t%3*3+1:0)},o.prototype.getLength=function(){return this.data.length},o.prototype.getBitsLength=function(){return o.getBitsLength(this.data.length)},o.prototype.write=function(t){let e,n,r;for(e=0;e+3<=this.data.length;e+=3)n=this.data.substr(e,3),r=parseInt(n,10),t.put(r,10);const o=this.data.length-e;o>0&&(n=this.data.substr(e),r=parseInt(n,10),t.put(r,3*o+1))},e.exports=o},{"./mode":16}],18:[function(t,e,n){const r=t("./galois-field");n.mul=function(t,e){const n=new Uint8Array(t.length+e.length-1);for(let o=0;o<t.length;o++)for(let i=0;i<e.length;i++)n[o+i]^=r.mul(t[o],e[i]);return n},n.mod=function(t,e){let n=new Uint8Array(t);for(;n.length-e.length>=0;){const t=n[0];for(let o=0;o<e.length;o++)n[o]^=r.mul(e[o],t);let o=0;for(;o<n.length&&0===n[o];)o++;n=n.slice(o)}return n},n.generateECPolynomial=function(t){let e=new Uint8Array([1]);for(let o=0;o<t;o++)e=n.mul(e,new Uint8Array([1,r.exp(o)]));return e}},{"./galois-field":13}],19:[function(t,e,n){const r=t("./utils"),o=t("./error-correction-level"),i=t("./bit-buffer"),s=t("./bit-matrix"),a=t("./alignment-pattern"),u=t("./finder-pattern"),c=t("./mask-pattern"),l=t("./error-correction-code"),f=t("./reed-solomon-encoder"),d=t("./version"),h=t("./format-info"),g=t("./mode"),p=t("./segments");function m(t,e,n){const r=t.size,o=h.getEncodedBits(e,n);let i,s;for(i=0;i<15;i++)s=1==(o>>i&1),i<6?t.set(i,8,s,!0):i<8?t.set(i+1,8,s,!0):t.set(r-15+i,8,s,!0),i<8?t.set(8,r-i-1,s,!0):i<9?t.set(8,15-i-1+1,s,!0):t.set(8,15-i-1,s,!0);t.set(r-8,8,1,!0)}function w(t,e,n){const o=new i;n.forEach(function(e){o.put(e.mode.bit,4),o.put(e.getLength(),g.getCharCountIndicator(e.mode,t)),e.write(o)});const s=8*(r.getSymbolTotalCodewords(t)-l.getTotalCodewordsCount(t,e));for(o.getLengthInBits()+4<=s&&o.put(0,4);o.getLengthInBits()%8!=0;)o.putBit(0);const a=(s-o.getLengthInBits())/8;for(let t=0;t<a;t++)o.put(t%2?17:236,8);return function(t,e,n){const o=r.getSymbolTotalCodewords(e),i=l.getTotalCodewordsCount(e,n),s=o-i,a=l.getBlocksCount(e,n),u=o%a,c=a-u,d=Math.floor(o/a),h=Math.floor(s/a),g=h+1,p=d-h,m=new f(p);let w=0;const E=new Array(a),y=new Array(a);let v=0;const A=new Uint8Array(t.buffer);for(let t=0;t<a;t++){const e=t<c?h:g;E[t]=A.slice(w,w+e),y[t]=m.encode(E[t]),w+=e,v=Math.max(v,e)}const C=new Uint8Array(o);let B,I,M=0;for(B=0;B<v;B++)for(I=0;I<a;I++)B<E[I].length&&(C[M++]=E[I][B]);for(B=0;B<p;B++)for(I=0;I<a;I++)C[M++]=y[I][B];return C}(o,t,e)}function E(t,e,n,o){let i;if(Array.isArray(t))i=p.fromArray(t);else{if("string"!=typeof t)throw new Error("Invalid data");{let r=e;if(!r){const e=p.rawSplit(t);r=d.getBestVersionForData(e,n)}i=p.fromString(t,r||40)}}const l=d.getBestVersionForData(i,n);if(!l)throw new Error("The amount of data is too big to be stored in a QR Code");if(e){if(e<l)throw new Error("\nThe chosen QR Code version cannot contain this amount of data.\nMinimum version required to store current data is: "+l+".\n")}else e=l;const f=w(e,n,i),h=r.getSymbolSize(e),g=new s(h);return function(t,e){const n=t.size,r=u.getPositions(e);for(let e=0;e<r.length;e++){const o=r[e][0],i=r[e][1];for(let e=-1;e<=7;e++)if(!(o+e<=-1||n<=o+e))for(let r=-1;r<=7;r++)i+r<=-1||n<=i+r||(e>=0&&e<=6&&(0===r||6===r)||r>=0&&r<=6&&(0===e||6===e)||e>=2&&e<=4&&r>=2&&r<=4?t.set(o+e,i+r,!0,!0):t.set(o+e,i+r,!1,!0))}}(g,e),function(t){const e=t.size;for(let n=8;n<e-8;n++){const e=n%2==0;t.set(n,6,e,!0),t.set(6,n,e,!0)}}(g),function(t,e){const n=a.getPositions(e);for(let e=0;e<n.length;e++){const r=n[e][0],o=n[e][1];for(let e=-2;e<=2;e++)for(let n=-2;n<=2;n++)-2===e||2===e||-2===n||2===n||0===e&&0===n?t.set(r+e,o+n,!0,!0):t.set(r+e,o+n,!1,!0)}}(g,e),m(g,n,0),e>=7&&function(t,e){const n=t.size,r=d.getEncodedBits(e);let o,i,s;for(let e=0;e<18;e++)o=Math.floor(e/3),i=e%3+n-8-3,s=1==(r>>e&1),t.set(o,i,s,!0),t.set(i,o,s,!0)}(g,e),function(t,e){const n=t.size;let r=-1,o=n-1,i=7,s=0;for(let a=n-1;a>0;a-=2)for(6===a&&a--;;){for(let n=0;n<2;n++)if(!t.isReserved(o,a-n)){let r=!1;s<e.length&&(r=1==(e[s]>>>i&1)),t.set(o,a-n,r),i--,-1===i&&(s++,i=7)}if(o+=r,o<0||n<=o){o-=r,r=-r;break}}}(g,f),isNaN(o)&&(o=c.getBestMask(g,m.bind(null,g,n))),c.applyMask(o,g),m(g,n,o),{modules:g,version:e,errorCorrectionLevel:n,maskPattern:o,segments:i}}n.create=function(t,e){if(void 0===t||""===t)throw new Error("No input text");let n,i,s=o.M;return void 0!==e&&(s=o.from(e.errorCorrectionLevel,o.M),n=d.from(e.version),i=c.from(e.maskPattern),e.toSJISFunc&&r.setToSJISFunction(e.toSJISFunc)),E(t,n,s,i)}},{"./alignment-pattern":4,"./bit-buffer":6,"./bit-matrix":7,"./error-correction-code":9,"./error-correction-level":10,"./finder-pattern":11,"./format-info":12,"./mask-pattern":15,"./mode":16,"./reed-solomon-encoder":20,"./segments":22,"./utils":23,"./version":25}],20:[function(t,e,n){const r=t("./polynomial");function o(t){this.genPoly=void 0,this.degree=t,this.degree&&this.initialize(this.degree)}o.prototype.initialize=function(t){this.degree=t,this.genPoly=r.generateECPolynomial(this.degree)},o.prototype.encode=function(t){if(!this.genPoly)throw new Error("Encoder not initialized");const e=new Uint8Array(t.length+this.degree);e.set(t);const n=r.mod(e,this.genPoly),o=this.degree-n.length;if(o>0){const t=new Uint8Array(this.degree);return t.set(n,o),t}return n},e.exports=o},{"./polynomial":18}],21:[function(t,e,n){const r="[0-9]+";let o="(?:[u3000-u303F]|[u3040-u309F]|[u30A0-u30FF]|[uFF00-uFFEF]|[u4E00-u9FAF]|[u2605-u2606]|[u2190-u2195]|u203B|[u2010u2015u2018u2019u2025u2026u201Cu201Du2225u2260]|[u0391-u0451]|[u00A7u00A8u00B1u00B4u00D7u00F7])+";o=o.replace(/u/g,"\\u");const i="(?:(?![A-Z0-9 $%*+\\-./:]|"+o+")(?:.|[\r\n]))+";n.KANJI=new RegExp(o,"g"),n.BYTE_KANJI=new RegExp("[^A-Z0-9 $%*+\\-./:]+","g"),n.BYTE=new RegExp(i,"g"),n.NUMERIC=new RegExp(r,"g"),n.ALPHANUMERIC=new RegExp("[A-Z $%*+\\-./:]+","g");const s=new RegExp("^"+o+"$"),a=new RegExp("^"+r+"$"),u=new RegExp("^[A-Z0-9 $%*+\\-./:]+$");n.testKanji=function(t){return s.test(t)},n.testNumeric=function(t){return a.test(t)},n.testAlphanumeric=function(t){return u.test(t)}},{}],22:[function(t,e,n){const r=t("./mode"),o=t("./numeric-data"),i=t("./alphanumeric-data"),s=t("./byte-data"),a=t("./kanji-data"),u=t("./regex"),c=t("./utils"),l=t("dijkstrajs");function f(t){return unescape(encodeURIComponent(t)).length}function d(t,e,n){const r=[];let o;for(;null!==(o=t.exec(n));)r.push({data:o[0],index:o.index,mode:e,length:o[0].length});return r}function h(t){const e=d(u.NUMERIC,r.NUMERIC,t),n=d(u.ALPHANUMERIC,r.ALPHANUMERIC,t);let o,i;c.isKanjiModeEnabled()?(o=d(u.BYTE,r.BYTE,t),i=d(u.KANJI,r.KANJI,t)):(o=d(u.BYTE_KANJI,r.BYTE,t),i=[]);return e.concat(n,o,i).sort(function(t,e){return t.index-e.index}).map(function(t){return{data:t.data,mode:t.mode,length:t.length}})}function g(t,e){switch(e){case r.NUMERIC:return o.getBitsLength(t);case r.ALPHANUMERIC:return i.getBitsLength(t);case r.KANJI:return a.getBitsLength(t);case r.BYTE:return s.getBitsLength(t)}}function p(t,e){let n;const u=r.getBestModeForData(t);if(n=r.from(e,u),n!==r.BYTE&&n.bit<u.bit)throw new Error('"'+t+'" cannot be encoded with mode '+r.toString(n)+".\n Suggested mode is: "+r.toString(u));switch(n!==r.KANJI||c.isKanjiModeEnabled()||(n=r.BYTE),n){case r.NUMERIC:return new o(t);case r.ALPHANUMERIC:return new i(t);case r.KANJI:return new a(t);case r.BYTE:return new s(t)}}n.fromArray=function(t){return t.reduce(function(t,e){return"string"==typeof e?t.push(p(e,null)):e.data&&t.push(p(e.data,e.mode)),t},[])},n.fromString=function(t,e){const o=function(t){const e=[];for(let n=0;n<t.length;n++){const o=t[n];switch(o.mode){case r.NUMERIC:e.push([o,{data:o.data,mode:r.ALPHANUMERIC,length:o.length},{data:o.data,mode:r.BYTE,length:o.length}]);break;case r.ALPHANUMERIC:e.push([o,{data:o.data,mode:r.BYTE,length:o.length}]);break;case r.KANJI:e.push([o,{data:o.data,mode:r.BYTE,length:f(o.data)}]);break;case r.BYTE:e.push([{data:o.data,mode:r.BYTE,length:f(o.data)}])}}return e}(h(t,c.isKanjiModeEnabled())),i=function(t,e){const n={},o={start:{}};let i=["start"];for(let s=0;s<t.length;s++){const a=t[s],u=[];for(let t=0;t<a.length;t++){const c=a[t],l=""+s+t;u.push(l),n[l]={node:c,lastCount:0},o[l]={};for(let t=0;t<i.length;t++){const s=i[t];n[s]&&n[s].node.mode===c.mode?(o[s][l]=g(n[s].lastCount+c.length,c.mode)-g(n[s].lastCount,c.mode),n[s].lastCount+=c.length):(n[s]&&(n[s].lastCount=c.length),o[s][l]=g(c.length,c.mode)+4+r.getCharCountIndicator(c.mode,e))}}i=u}for(let t=0;t<i.length;t++)o[i[t]].end=0;return{map:o,table:n}}(o,e),s=l.find_path(i.map,"start","end"),a=[];for(let t=1;t<s.length-1;t++)a.push(i.table[s[t]].node);return n.fromArray(function(t){return t.reduce(function(t,e){const n=t.length-1>=0?t[t.length-1]:null;return n&&n.mode===e.mode?(t[t.length-1].data+=e.data,t):(t.push(e),t)},[])}(a))},n.rawSplit=function(t){return n.fromArray(h(t,c.isKanjiModeEnabled()))}},{"./alphanumeric-data":5,"./byte-data":8,"./kanji-data":14,"./mode":16,"./numeric-data":17,"./regex":21,"./utils":23,dijkstrajs:1}],23:[function(t,e,n){let r;const o=[0,26,44,70,100,134,172,196,242,292,346,404,466,532,581,655,733,815,901,991,1085,1156,1258,1364,1474,1588,1706,1828,1921,2051,2185,2323,2465,2611,2761,2876,3034,3196,3362,3532,3706];n.getSymbolSize=function(t){if(!t)throw new Error('"version" cannot be null or undefined');if(t<1||t>40)throw new Error('"version" should be in range from 1 to 40');return 4*t+17},n.getSymbolTotalCodewords=function(t){return o[t]},n.getBCHDigit=function(t){let e=0;for(;0!==t;)e++,t>>>=1;return e},n.setToSJISFunction=function(t){if("function"!=typeof t)throw new Error('"toSJISFunc" is not a valid function.');r=t},n.isKanjiModeEnabled=function(){return void 0!==r},n.toSJIS=function(t){return r(t)}},{}],24:[function(t,e,n){n.isValid=function(t){return!isNaN(t)&&t>=1&&t<=40}},{}],25:[function(t,e,n){const r=t("./utils"),o=t("./error-correction-code"),i=t("./error-correction-level"),s=t("./mode"),a=t("./version-check"),u=r.getBCHDigit(7973);function c(t,e){return s.getCharCountIndicator(t,e)+4}function l(t,e){let n=0;return t.forEach(function(t){const r=c(t.mode,e);n+=r+t.getBitsLength()}),n}n.from=function(t,e){return a.isValid(t)?parseInt(t,10):e},n.getCapacity=function(t,e,n){if(!a.isValid(t))throw new Error("Invalid QR Code version");void 0===n&&(n=s.BYTE);const i=8*(r.getSymbolTotalCodewords(t)-o.getTotalCodewordsCount(t,e));if(n===s.MIXED)return i;const u=i-c(n,t);switch(n){case s.NUMERIC:return Math.floor(u/10*3);case s.ALPHANUMERIC:return Math.floor(u/11*2);case s.KANJI:return Math.floor(u/13);case s.BYTE:default:return Math.floor(u/8)}},n.getBestVersionForData=function(t,e){let r;const o=i.from(e,i.M);if(Array.isArray(t)){if(t.length>1)return function(t,e){for(let r=1;r<=40;r++)if(l(t,r)<=n.getCapacity(r,e,s.MIXED))return r}(t,o);if(0===t.length)return 1;r=t[0]}else r=t;return function(t,e,r){for(let o=1;o<=40;o++)if(e<=n.getCapacity(o,r,t))return o}(r.mode,r.getLength(),o)},n.getEncodedBits=function(t){if(!a.isValid(t)||t<7)throw new Error("Invalid QR Code version");let e=t<<12;for(;r.getBCHDigit(e)-u>=0;)e^=7973<<r.getBCHDigit(e)-u;return t<<12|e}},{"./error-correction-code":9,"./error-correction-level":10,"./mode":16,"./utils":23,"./version-check":24}],26:[function(t,e,n){const r=t("./utils");n.render=function(t,e,n){let o=n,i=e;void 0!==o||e&&e.getContext||(o=e,e=void 0),e||(i=function(){try{return document.createElement("canvas")}catch(t){throw new Error("You need to specify a canvas element")}}()),o=r.getOptions(o);const s=r.getImageWidth(t.modules.size,o),a=i.getContext("2d"),u=a.createImageData(s,s);return r.qrToImageData(u.data,t,o),function(t,e,n){t.clearRect(0,0,e.width,e.height),e.style||(e.style={}),e.height=n,e.width=n,e.style.height=n+"px",e.style.width=n+"px"}(a,i,s),a.putImageData(u,0,0),i},n.renderToDataURL=function(t,e,r){let o=r;void 0!==o||e&&e.getContext||(o=e,e=void 0),o||(o={});const i=n.render(t,e,o),s=o.type||"image/png",a=o.rendererOpts||{};return i.toDataURL(s,a.quality)}},{"./utils":28}],27:[function(t,e,n){const r=t("./utils");function o(t,e){const n=t.a/255,r=e+'="'+t.hex+'"';return n<1?r+" "+e+'-opacity="'+n.toFixed(2).slice(1)+'"':r}function i(t,e,n){let r=t+e;return void 0!==n&&(r+=" "+n),r}n.render=function(t,e,n){const s=r.getOptions(e),a=t.modules.size,u=t.modules.data,c=a+2*s.margin,l=s.color.light.a?"<path "+o(s.color.light,"fill")+' d="M0 0h'+c+"v"+c+'H0z"/>':"",f="<path "+o(s.color.dark,"stroke")+' d="'+function(t,e,n){let r="",o=0,s=!1,a=0;for(let u=0;u<t.length;u++){const c=Math.floor(u%e),l=Math.floor(u/e);c||s||(s=!0),t[u]?(a++,u>0&&c>0&&t[u-1]||(r+=s?i("M",c+n,.5+l+n):i("m",o,0),o=0,s=!1),c+1<e&&t[u+1]||(r+=i("h",a),a=0)):o++}return r}(u,a,s.margin)+'"/>',d='viewBox="0 0 '+c+" "+c+'"',h='<svg xmlns="http://www.w3.org/2000/svg" '+(s.width?'width="'+s.width+'" height="'+s.width+'" ':"")+d+' shape-rendering="crispEdges">'+l+f+"</svg>\n";return"function"==typeof n&&n(null,h),h}},{"./utils":28}],28:[function(t,e,n){function r(t){if("number"==typeof t&&(t=t.toString()),"string"!=typeof t)throw new Error("Color should be defined as hex string");let e=t.slice().replace("#","").split("");if(e.length<3||5===e.length||e.length>8)throw new Error("Invalid hex color: "+t);3!==e.length&&4!==e.length||(e=Array.prototype.concat.apply([],e.map(function(t){return[t,t]}))),6===e.length&&e.push("F","F");const n=parseInt(e.join(""),16);return{r:n>>24&255,g:n>>16&255,b:n>>8&255,a:255&n,hex:"#"+e.slice(0,6).join("")}}n.getOptions=function(t){t||(t={}),t.color||(t.color={});const e=void 0===t.margin||null===t.margin||t.margin<0?4:t.margin,n=t.width&&t.width>=21?t.width:void 0,o=t.scale||4;return{width:n,scale:n?4:o,margin:e,color:{dark:r(t.color.dark||"#000000ff"),light:r(t.color.light||"#ffffffff")},type:t.type,rendererOpts:t.rendererOpts||{}}},n.getScale=function(t,e){return e.width&&e.width>=t+2*e.margin?e.width/(t+2*e.margin):e.scale},n.getImageWidth=function(t,e){const r=n.getScale(t,e);return Math.floor((t+2*e.margin)*r)},n.qrToImageData=function(t,e,r){const o=e.modules.size,i=e.modules.data,s=n.getScale(o,r),a=Math.floor((o+2*r.margin)*s),u=r.margin*s,c=[r.color.light,r.color.dark];for(let e=0;e<a;e++)for(let n=0;n<a;n++){let l=4*(e*a+n),f=r.color.light;if(e>=u&&n>=u&&e<a-u&&n<a-u){f=c[i[Math.floor((e-u)/s)*o+Math.floor((n-u)/s)]?1:0]}t[l++]=f.r,t[l++]=f.g,t[l++]=f.b,t[l]=f.a}}},{}],29:[function(t,e,n){window.QRCode=t("qrcode")},{qrcode:2}]},{},[29]);
+
+// Wrapper: desenha QR Code no canvas a partir de um texto
+function desenharQR(ctx, text, x, y, size){
+  try{
+    // Cria QR matrix usando a lib oficial
+    const qr = window.QRCode.create(text, {errorCorrectionLevel:'M'});
+    const N  = qr.modules.size;
+    const data = qr.modules.data;
+    const mod = size / N;
+    const MARG = Math.ceil(mod * 3); // margem branca
+
+    // Fundo branco com margem
+    ctx.save();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(x - MARG, y - MARG, size + MARG*2, size + MARG*2);
+
+    // Módulos escuros
+    ctx.fillStyle = '#000000';
+    for(let r=0; r<N; r++){
+      for(let c=0; c<N; c++){
+        if(data[r*N+c]){
+          ctx.fillRect(
+            Math.round(x + c * mod),
+            Math.round(y + r * mod),
+            Math.ceil(mod) + 1,
+            Math.ceil(mod) + 1
+          );
+        }
+      }
+    }
+    ctx.restore();
+  }catch(e){
+    console.warn('QR error:', e);
+  }
+}
+// ════════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════
+// EXIF WRITER — injeta metadados GPS no JPEG
+// Implementação pura JS sem dependências externas
+// Grava: GPS IFD (lat/lon/alt), DateTime, ImageDescription (campos do ativo)
+// ═══════════════════════════════════════════
+function injetarEXIF(dataURL, meta){
+  try{
+    // Decodifica JPEG base64 → Uint8Array
+    const base64 = dataURL.split(',')[1];
+    const bin    = atob(base64);
+    const src    = new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) src[i]=bin.charCodeAt(i);
+
+    // Verifica assinatura JPEG (FFD8)
+    if(src[0]!==0xFF || src[1]!==0xD8) return dataURL;
+
+    // ── Constrói segmento APP1 (EXIF) ────────────────────────────────────
+    const exif = buildEXIF(meta);
+
+    // Monta novo JPEG: SOI + APP1 + resto (a partir do byte 2)
+    const out = new Uint8Array(2 + 2 + 2 + exif.length + (src.length - 2));
+    let pos = 0;
+
+    // SOI
+    out[pos++] = 0xFF; out[pos++] = 0xD8;
+
+    // APP1 marker + length (length inclui os 2 bytes do próprio length)
+    out[pos++] = 0xFF; out[pos++] = 0xE1;
+    const app1Len = exif.length + 2;
+    out[pos++] = (app1Len >> 8) & 0xFF;
+    out[pos++] = app1Len & 0xFF;
+    out.set(exif, pos); pos += exif.length;
+
+    // Resto do JPEG original (sem o SOI que já foi copiado)
+    out.set(src.subarray(2), pos);
+
+    // Converte de volta para dataURL
+    let outBin = '';
+    for(let i=0;i<out.length;i++) outBin += String.fromCharCode(out[i]);
+    return 'data:image/jpeg;base64,' + btoa(outBin);
+
+  } catch(e){
+    console.warn('EXIF inject error:', e);
+    return dataURL; // retorna original se falhar
+  }
+}
+
+function buildEXIF(meta){
+  // ── Helpers de escrita ────────────────────────────────────────────────────
+  function u8(v)  { return [v & 0xFF]; }
+  function u16BE(v){ return [(v>>8)&0xFF, v&0xFF]; }
+  function u16(v)  { return [v&0xFF, (v>>8)&0xFF]; }       // little-endian (Intel)
+  function u32(v)  { return [v&0xFF,(v>>8)&0xFF,(v>>16)&0xFF,(v>>24)&0xFF]; }
+  function ascii(s){ const a=[]; for(let i=0;i<s.length;i++) a.push(s.charCodeAt(i)&0xFF); a.push(0); return a; }
+
+  // Grau/minuto/segundo como rational (numerator/denominator pares)
+  function toRationals(deg){
+    const d = Math.abs(deg);
+    const degrees = Math.floor(d);
+    const minFull = (d - degrees) * 60;
+    const minutes = Math.floor(minFull);
+    const seconds = Math.round((minFull - minutes) * 60 * 1000); // *1000 para 3 casas
+    return [degrees,1, minutes,1, seconds,1000];
+  }
+
+  // IFD entry: tag(2) + type(2) + count(4) + value/offset(4)
+  function ifdEntry(tag, type, count, valOrOff){
+    return [...u16(tag), ...u16(type), ...u32(count), ...u32(valOrOff)];
+  }
+
+  // ── Header EXIF ───────────────────────────────────────────────────────────
+  const header = [0x45,0x78,0x69,0x66,0x00,0x00]; // "Exif  "
+
+  // Byte order: Intel (little-endian) = 0x4949
+  // 42 magic, offset IFD0 = 8
+  const tiffHeader = [0x49,0x49, 0x2A,0x00, 0x08,0x00,0x00,0x00];
+
+  // ── Campos de texto para ImageDescription ────────────────────────────────
+  const descStr = [
+    'ID:'   + (meta.label_id   || ''),
+    'Tipo:' + (meta.label_tipo || ''),
+    'Obs:'  + (meta.label_obs  || ''),
+    'Prec:' + (meta.accuracy   || '') + 'm',
+    'TS:'   + (meta.timestamp  || ''),
+  ].filter(s=>!s.endsWith(':')).join(' | ');
+  const descBytes = ascii(descStr);  // com null terminator
+
+  // DateTime: "YYYY:MM:DD HH:MM:SS"
+  const dt = new Date(meta.timestamp || new Date());
+  const dtStr = [
+    dt.getFullYear(),
+    String(dt.getMonth()+1).padStart(2,'0'),
+    String(dt.getDate()).padStart(2,'0')
+  ].join(':') + ' ' + [
+    String(dt.getHours()).padStart(2,'0'),
+    String(dt.getMinutes()).padStart(2,'0'),
+    String(dt.getSeconds()).padStart(2,'0')
+  ].join(':');
+  const dtBytes = ascii(dtStr); // 20 bytes com null
+
+  // ── GPS IFD data (rationals) ─────────────────────────────────────────────
+  const lat = meta.lat || 0;
+  const lon = meta.lon || 0;
+  const alt = meta.altitude || 0;
+
+  const latRef  = lat >= 0 ? ascii('N') : ascii('S');
+  const lonRef  = lon >= 0 ? ascii('E') : ascii('W');
+  const latRats = toRationals(lat);   // 6 valores
+  const lonRats = toRationals(lon);
+  const altRat  = [Math.round(Math.abs(alt) * 100), 100]; // rational
+
+  // ── Layout de memória (offsets relativos ao início do TIFF header = 0) ───
+  // IFD0: 4 entries + 4 bytes next-IFD = 4entries
+  //   Entry: ImageDescription, DateTime, GPSInfoIFD, (padding para GPS IFD)
+  // Depois do IFD0: dados de valor variável + GPS IFD
+
+  const IFD0_ENTRY_COUNT = 4;  // ImageDescription, DateTime, Make, GPSInfoIFD
+  // offset do IFD0 = 8 (logo após tiffHeader)
+  // tamanho IFD0 = 2 + IFD0_ENTRY_COUNT*12 + 4
+  const IFD0_SIZE = 2 + IFD0_ENTRY_COUNT * 12 + 4;
+  const IFD0_OFFSET = 8;
+  const DATA_AFTER_IFD0 = IFD0_OFFSET + IFD0_SIZE;
+
+  // Dados do IFD0 (valores > 4 bytes ficam em DATA_AFTER_IFD0+)
+  // ImageDescription → offset após IFD0
+  const DESC_OFFSET = DATA_AFTER_IFD0;
+  const DT_OFFSET   = DESC_OFFSET + descBytes.length;
+  const MAKE_STR    = ascii('EASY MAP');
+  const MAKE_OFFSET = DT_OFFSET + dtBytes.length;
+  const GPS_IFD_OFFSET = MAKE_OFFSET + MAKE_STR.length;
+
+  // GPS IFD: 7 entries
+  const GPS_ENTRY_COUNT = 7;
+  const GPS_IFD_SIZE = 2 + GPS_ENTRY_COUNT * 12 + 4;
+  const GPS_DATA_OFFSET = GPS_IFD_OFFSET + GPS_IFD_SIZE;
+
+  // Dados GPS (rationals + refs)
+  // latRef(2), lonRef(2), latRats(6*8=48), lonRats(48), altRef(1), altRat(8)
+  // Cada rational = 2×u32 = 8 bytes
+  const LAT_REF_OFF = GPS_DATA_OFFSET;
+  const LON_REF_OFF = LAT_REF_OFF + latRef.length;
+  const LAT_RAT_OFF = LON_REF_OFF + lonRef.length;
+  const LON_RAT_OFF = LAT_RAT_OFF + latRats.length * 4; // 6 vals × 4 bytes
+  const ALT_REF_OFF = LON_RAT_OFF + lonRats.length * 4;
+  const ALT_RAT_OFF = ALT_REF_OFF + 1;
+
+  function ratsToBytes(rats){
+    const b=[];
+    for(let i=0;i<rats.length;i++) b.push(...u32(rats[i]));
+    return b;
+  }
+
+  // ── Monta IFD0 ────────────────────────────────────────────────────────────
+  const ifd0 = [
+    ...u16(IFD0_ENTRY_COUNT),
+    // 0x010E ImageDescription  ASCII  len  offset
+    ...ifdEntry(0x010E, 2, descBytes.length, DESC_OFFSET),
+    // 0x0132 DateTime          ASCII  20   offset
+    ...ifdEntry(0x0132, 2, dtBytes.length,   DT_OFFSET),
+    // 0x010F Make              ASCII  len  offset
+    ...ifdEntry(0x010F, 2, MAKE_STR.length,  MAKE_OFFSET),
+    // 0x8825 GPSInfoIFD        LONG   1    offset
+    ...ifdEntry(0x8825, 4, 1, GPS_IFD_OFFSET),
+    // next IFD offset = 0 (fim)
+    ...u32(0)
+  ];
+
+  // ── Monta GPS IFD ─────────────────────────────────────────────────────────
+  const gpsIfd = [
+    ...u16(GPS_ENTRY_COUNT),
+    // 0x0000 GPSVersionID      BYTE   4    valor inline
+    ...u16(0x0000), ...u16(1), ...u32(4), 2,2,0,0,
+    // 0x0001 GPSLatitudeRef    ASCII  2    offset
+    ...ifdEntry(0x0001, 2, 2, LAT_REF_OFF),
+    // 0x0002 GPSLatitude       RATIONAL 3  offset
+    ...ifdEntry(0x0002, 5, 3, LAT_RAT_OFF),
+    // 0x0003 GPSLongitudeRef   ASCII  2    offset
+    ...ifdEntry(0x0003, 2, 2, LON_REF_OFF),
+    // 0x0004 GPSLongitude      RATIONAL 3  offset
+    ...ifdEntry(0x0004, 5, 3, LON_RAT_OFF),
+    // 0x0005 GPSAltitudeRef    BYTE   1    0=acima do mar
+    ...u16(0x0005), ...u16(1), ...u32(1), alt<0?1:0, 0,0,0,
+    // 0x0006 GPSAltitude       RATIONAL 1  offset
+    ...ifdEntry(0x0006, 5, 1, ALT_RAT_OFF),
+    // next IFD = 0
+    ...u32(0)
+  ];
+
+  // ── Dados GPS ─────────────────────────────────────────────────────────────
+  const gpsData = [
+    ...latRef,
+    ...lonRef,
+    ...ratsToBytes(latRats),
+    ...ratsToBytes(lonRats),
+    alt < 0 ? 1 : 0,   // AltitudeRef
+    ...ratsToBytes(altRat)
+  ];
+
+  // ── Concatena tudo ────────────────────────────────────────────────────────
+  const body = [
+    ...tiffHeader,
+    ...ifd0,
+    ...descBytes,
+    ...dtBytes,
+    ...MAKE_STR,
+    ...gpsIfd,
+    ...gpsData
+  ];
+
+  return new Uint8Array([...header, ...body]);
+}
+
+// ═══════════════════════════════════════════
+// SALVAR FOTO NA GALERIA DO DISPOSITIVO
+// ═══════════════════════════════════════════
+async function salvarNaGaleria(dataURL, labelId, fotoNum){
+  // Nome do arquivo: ID do ativo + número da foto + timestamp
+  const ts = new Date().toISOString().replace(/[:.]/g,'-').slice(0,19);
+  const nomeArquivo = `EASYMAP_${(labelId||'ponto').replace(/[^a-zA-Z0-9_-]/g,'_')}_F${fotoNum}_${ts}.jpg`;
+
+  try {
+    // ── Método 1: File System Access API (Chrome Android moderno) ──────────
+    // Salva diretamente na pasta Downloads/DCIM sem popup de "salvar como"
+    if(window.showSaveFilePicker){
+      // Não usar showSaveFilePicker — abre diálogo. Usar share/download direto.
+    }
+
+    // ── Método 2: Web Share API com arquivo (Android Chrome >= 89) ──────────
+    // Permite compartilhar direto para Galeria/WhatsApp/Drive etc.
+    if(navigator.canShare){
+      const blob = dataURLtoBlob(dataURL);
+      const file = new File([blob], nomeArquivo, {type:'image/jpeg'});
+      if(navigator.canShare({files:[file]})){
+        // Não chama share automaticamente (precisa de gesto do usuário confirmado)
+        // Guarda para o botão "Salvar na galeria" manual se necessário
+        window._ultimaFotoBlob = file;
+      }
+    }
+
+    // ── Método 3: Download automático (universal — Android salva em Downloads) ──
+    // No Android: vai para pasta Downloads (acessível pela Galeria)
+    // No iOS Safari: abre a foto em nova aba → usuário segura e salva
+    const blob = dataURLtoBlob(dataURL);
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = nomeArquivo;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(()=>URL.revokeObjectURL(url), 3000);
+
+    // Feedback visual
+    mostrarFeedbackGaleria();
+
+  } catch(e){
+    // Fallback silencioso — foto já está salva no app
+    console.warn('Galeria:', e.message);
+  }
+}
+
+// Converte dataURL → Blob binário
+function dataURLtoBlob(dataURL){
+  const parts = dataURL.split(',');
+  const mime  = parts[0].match(/:(.*?);/)[1];
+  const bstr  = atob(parts[1]);
+  const arr   = new Uint8Array(bstr.length);
+  for(let i=0;i<bstr.length;i++) arr[i]=bstr.charCodeAt(i);
+  return new Blob([arr],{type:mime});
+}
+
+// Animação de feedback "salvo na galeria"
+function mostrarFeedbackGaleria(){
+  let el = document.getElementById('galeria-feedback');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'galeria-feedback';
+    el.style.cssText=`
+      position:fixed;top:60px;right:12px;z-index:500;
+      background:#1A6B3A;color:#fff;border-radius:10px;
+      padding:8px 14px;font-size:12px;font-weight:700;
+      display:flex;align-items:center;gap:6px;
+      box-shadow:0 4px 12px rgba(0,0,0,.3);
+      opacity:0;transition:opacity .3s;
+    `;
+    document.body.appendChild(el);
+  }
+  el.innerHTML='🖼️ Salvo em Downloads';
+  el.style.opacity='1';
+  clearTimeout(window._galeriaTimer);
+  window._galeriaTimer=setTimeout(()=>{ el.style.opacity='0'; },2500);
+}
+
+// Botão manual para compartilhar/salvar última foto (iOS)
+async function compartilharUltimaFoto(){
+  if(window._ultimaFotoBlob && navigator.share){
+    try{
+      await navigator.share({files:[window._ultimaFotoBlob],title:'EASY MAP – Foto de campo'});
+    }catch(e){ toast('Compartilhamento cancelado'); }
+  } else {
+    toast('Foto já foi salva em Downloads');
+  }
+}
+
+function finalizarPonto(){
+  if(!pontoAberto) return;
+  const nFotos = pontoAberto.fotos.length;
+  pontos.push(pontoAberto);
+  salvarPontos();
+  atualizarBadge();
+  const msg = nFotos > 0
+    ? `✅ Ponto "${pontoAberto.label_id}" salvo com ${nFotos} foto(s)!`
+    : `✅ Ponto "${pontoAberto.label_id}" salvo sem fotos.`;
+  toast(msg);
+  pontoAberto=null;
+  atualizarUIpontoAberto();
+  limparCampos();
+  startCamera();
+}
+
+// Registra ponto diretamente sem abrir câmera / sem foto
+function registrarSoPonto(){
+  if(!gpsPos){ toast('⚠️ GPS ainda não disponível. Aguarde…'); return; }
+  const id   = document.getElementById('f-id').value.trim()   || 'Ponto-'+(pontos.length+1);
+  const tipo = document.getElementById('f-tipo').value.trim();
+  const obs  = document.getElementById('f-obs').value.trim();
+
+  // Se já há um ponto aberto com fotos, finaliza e cria novo sem foto
+  if(pontoAberto && pontoAberto.fotos.length > 0){
+    if(!confirm('Há um ponto aberto com fotos. Finalizar ele e registrar novo ponto sem foto?')) return;
+    finalizarPonto();
+  }
+
+  const ponto = {
+    id:         Date.now(),
+    seq:        pontos.length + 1,
+    label_id:   id,
+    label_tipo: tipo,
+    label_obs:  obs,
+    lat:        gpsPos.lat,
+    lon:        gpsPos.lon,
+    accuracy:   Math.round(gpsPos.accuracy * 10) / 10,
+    altitude:   gpsPos.altitude,
+    timestamp:  new Date().toISOString(),
+    fotos:      [],            // sem foto
+    tipo_registro: 'ponto'    // flag: só ponto
+  };
+
+  pontos.push(ponto);
+  salvarPontos();
+  atualizarBadge();
+  limparCampos();
+  toast(`📍 Ponto "${id}" registrado sem foto!`);
+  renderPontos();
+}
+
+function descartarPonto(){
+  if(!confirm('Descartar este ponto e todas as fotos?')) return;
+  pontoAberto=null;
+  atualizarUIpontoAberto();
+  startCamera();
+  toast('Ponto descartado');
+}
+
+function atualizarUIpontoAberto(){
+  const div=document.getElementById('ponto-aberto');
+  const btn=document.getElementById('btn-capturar');
+  if(!pontoAberto){
+    div.style.display='none';
+    btn.innerHTML='📍 Novo Ponto';
+    document.getElementById('foto-counter-badge').style.display='none';
+    return;
+  }
+  div.style.display='block';
+  btn.innerHTML='📸 + Foto';
+  document.getElementById('pa-title').textContent=pontoAberto.label_id;
+  const fc=document.getElementById('pa-foto-count');
+  fc.textContent=pontoAberto.fotos.length+' foto(s)';
+
+  const badge=document.getElementById('foto-counter-badge');
+  badge.style.display='flex';
+  badge.textContent=pontoAberto.fotos.length+' 📷';
+
+  // Grid de fotos do ponto aberto
+  const grid=document.getElementById('pa-fotos-grid');
+  grid.innerHTML='';
+  pontoAberto.fotos.forEach((f,i)=>{
+    const wrap=document.createElement('div');
+    wrap.className='foto-thumb-wrap';
+    wrap.innerHTML=`<img src="${f}" onclick="openFotoFromAberto(${i})"/>
+      <button class="foto-del-btn" onclick="removerFotoAberto(${i})">✕</button>`;
+    grid.appendChild(wrap);
+  });
+  // Slot de adicionar
+  const slot=document.createElement('div');
+  slot.className='foto-add-slot';
+  slot.innerHTML='📷';
+  slot.onclick=adicionarFotoAoPonto;
+  grid.appendChild(slot);
+}
+
+function removerFotoAberto(i){
+  pontoAberto.fotos.splice(i,1);
+  atualizarUIpontoAberto();
+}
+
+function openFotoFromAberto(i){
+  modalPontoIdx=null; // ponto aberto
+  modalFotoIdx=i;
+  const f=pontoAberto.fotos[i];
+  document.getElementById('modal-img').src=f;
+  document.getElementById('modal-info').textContent=pontoAberto.label_id+' · Foto '+(i+1)+'/'+pontoAberto.fotos.length;
+  document.getElementById('modal-nav-count').textContent=(i+1)+'/'+pontoAberto.fotos.length;
+  document.getElementById('foto-modal').classList.add('open');
+}
+
+// ═══════════════════════════════════════════
+// LISTA DE PONTOS
+// ═══════════════════════════════════════════
+function renderPontos(){
+  const list=document.getElementById('pontos-list');
+  document.getElementById('pontos-count').textContent=pontos.length;
+  if(!pontos.length){
+    list.innerHTML='<div class="empty"><div class="ico">📭</div><p>Nenhum ponto ainda.<br>Vá para Capturar e bata o primeiro ponto!</p></div>';
+    return;
+  }
+  list.innerHTML=pontos.map((p,i)=>{
+    const dist=i>0?haversine(pontos[i-1],p):null;
+    const distLabel=dist!=null?`<span class="ponto-dist">📏 ${dist<1000?dist.toFixed(1)+'m':(dist/1000).toFixed(3)+'km'} do anterior</span>`:'';
+    const ts=new Date(p.timestamp).toLocaleString('pt-BR');
+    const altStr=p.altitude!=null?' · Alt: '+p.altitude.toFixed(0)+'m':'';
+    const thumb=p.fotos&&p.fotos.length>0
+      ?`<img class="ponto-thumb" src="${p.fotos[0]}" onclick="openFotoModal(${i},0)" alt="foto"/>`
+      : p.tipo_registro === 'ponto'
+        ? `<div class="ponto-thumb-placeholder" style="background:#EEF2FF;flex-direction:column;gap:4px;"><span style="font-size:28px;">📍</span><span style="font-size:10px;color:#4338CA;font-weight:700;">SÓ PONTO</span></div>`
+        : `<div class="ponto-thumb-placeholder">📷</div>`;
+    const fotoCount=p.fotos?p.fotos.length:0;
+    const fotoTag=fotoCount>0?`<span class="foto-count-tag">📷 ${fotoCount} foto${fotoCount>1?'s':''}</span>`:'';
+
+    return `<div class="ponto-card" id="pcard-${p.id}">
+
+      <!-- THUMB + NÚMERO -->
+      <div class="pc-top">
+        ${thumb}
+        <div class="ponto-num">${p.seq}</div>
+      </div>
+
+      <!-- CORPO DO CARD: todas as informações verticais -->
+      <div class="ponto-info" style="padding:12px 14px 8px;">
+
+        <!-- ID -->
+        <div class="ponto-id">${escHTML(p.label_id)}</div>
+
+        <!-- TIPO -->
+        ${p.label_tipo?`<div class="ponto-tipo">⚙️ ${escHTML(p.label_tipo)}</div>`:''}
+
+        <!-- OBSERVAÇÕES em destaque -->
+        ${p.label_obs?`<div class="ponto-obs">📝 ${escHTML(p.label_obs)}</div>`:''}
+
+        <!-- BLOCO DE INFORMAÇÕES TÉCNICAS -->
+        <div class="ponto-info-bloco">
+          <div class="ponto-info-linha">
+            <span class="pil-icon">📍</span>
+            <span class="pil-val"><b>Lat:</b> ${p.lat.toFixed(7)}<br><b>Lon:</b> ${p.lon.toFixed(7)}</span>
+          </div>
+          <div class="ponto-info-linha">
+            <span class="pil-icon">🎯</span>
+            <span class="pil-val">Precisão: <b>±${p.accuracy} m</b>${p.altitude!=null?' &nbsp;·&nbsp; Altitude: <b>'+p.altitude.toFixed(0)+' m</b>':''}</span>
+          </div>
+          <div class="ponto-info-linha">
+            <span class="pil-icon">🕐</span>
+            <span class="pil-val">${ts}</span>
+          </div>
+        </div>
+
+        <!-- TAGS: distância + fotos -->
+        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;">
+          ${distLabel}
+          ${fotoTag}
+        </div>
+      </div>
+
+      <!-- AÇÕES -->
+      <div class="ponto-actions">
+        ${fotoCount>0
+          ? (fotoCount>1
+              ?`<button class="btn btn-secondary btn-sm" onclick="toggleFotos(${i})">🖼️ ${fotoCount} fotos</button>`
+              :`<button class="btn btn-secondary btn-sm" onclick="openFotoModal(${i},0)">🖼️ Ver foto</button>`)
+          : ''}
+        <button class="btn btn-secondary btn-sm" onclick="copiarCoords(${i})">📋 Copiar coords</button>
+        <button class="btn btn-danger btn-sm" onclick="deletarPonto(${p.id})">🗑️</button>
+      </div>
+
+      <!-- GRID FOTOS EXPANDIDO -->
+      <div class="fotos-expand" id="fotos-exp-${i}">
+        <div class="fotos-expand-grid">
+          ${(p.fotos||[]).map((f,fi)=>`<img src="${f}" onclick="openFotoModal(${i},${fi})" alt="foto ${fi+1}"/>`).join('')}
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function toggleFotos(i){
+  const el=document.getElementById('fotos-exp-'+i);
+  el.classList.toggle('open');
+}
+
+function deletarPonto(id){
+  pontos=pontos.filter(p=>p.id!==id);
+  pontos.forEach((p,i)=>p.seq=i+1);
+  salvarPontos(); atualizarBadge(); renderPontos();
+  toast('Ponto removido');
+}
+function limparTodos(){
+  if(!pontos.length) return;
+  if(!confirm(`Apagar todos os ${pontos.length} pontos?`)) return;
+  pontos=[]; salvarPontos(); atualizarBadge(); renderPontos(); toast('Todos removidos');
+}
+function copiarCoords(i){
+  const p=pontos[i];
+  const txt=`${p.lat.toFixed(7)}, ${p.lon.toFixed(7)}`;
+  navigator.clipboard.writeText(txt).then(()=>toast('📋 Copiado: '+txt)).catch(()=>toast('Coords: '+txt));
+}
+
+// ═══════════════════════════════════════════
+// MODAL FOTO (com navegação)
+// ═══════════════════════════════════════════
+function openFotoModal(pi,fi){
+  modalPontoIdx=pi; modalFotoIdx=fi;
+  showModalFoto();
+  document.getElementById('foto-modal').classList.add('open');
+}
+function showModalFoto(){
+  const p=pontos[modalPontoIdx];
+  const f=p.fotos[modalFotoIdx];
+  document.getElementById('modal-img').src=f;
+  document.getElementById('modal-info').innerHTML=
+    `<b>${escHTML(p.label_id)}</b>${p.label_tipo?' · '+escHTML(p.label_tipo):''}<br>`+
+    `📍 ${p.lat.toFixed(7)}, ${p.lon.toFixed(7)} · ±${p.accuracy}m<br>`+
+    new Date(p.timestamp).toLocaleString('pt-BR');
+  const tot=p.fotos.length;
+  document.getElementById('modal-nav-count').textContent=(modalFotoIdx+1)+'/'+tot;
+  document.getElementById('modal-nav').style.display=tot>1?'flex':'none';
+}
+function navModal(dir){
+  const p=pontos[modalPontoIdx];
+  modalFotoIdx=(modalFotoIdx+dir+p.fotos.length)%p.fotos.length;
+  showModalFoto();
+}
+function handleModalClick(e){ if(e.target===document.getElementById('foto-modal')) closeFotoModal(); }
+function closeFotoModal(){ document.getElementById('foto-modal').classList.remove('open'); }
+
+// ═══════════════════════════════════════════
+// MAPA CANVAS
+// ═══════════════════════════════════════════
+function renderMapa(){
+  const canvas=document.getElementById('map-canvas');
+  const ctx=canvas.getContext('2d');
+  const W=canvas.offsetWidth; canvas.width=W; canvas.height=320;
+  ctx.fillStyle='#E8F5ED'; ctx.fillRect(0,0,W,320);
+  ctx.strokeStyle='#C8E6D4'; ctx.lineWidth=1;
+  for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,320);ctx.stroke();}
+  for(let y=0;y<320;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  if(!pontos.length){
+    ctx.fillStyle='#6B7280';ctx.font='14px Arial';ctx.textAlign='center';
+    ctx.fillText('Sem pontos para exibir',W/2,160);
+    document.getElementById('mapa-resumo').textContent='Sem pontos para exibir.';
+    document.getElementById('dist-card').style.display='none'; return;
+  }
+  const lats=pontos.map(p=>p.lat),lons=pontos.map(p=>p.lon);
+  let minLat=Math.min(...lats),maxLat=Math.max(...lats);
+  let minLon=Math.min(...lons),maxLon=Math.max(...lons);
+  const pad=0.00005;
+  if(maxLat-minLat<pad*2){minLat-=pad;maxLat+=pad;}
+  if(maxLon-minLon<pad*2){minLon-=pad;maxLon+=pad;}
+  const margin=40;
+  const toX=lon=>margin+(lon-minLon)/(maxLon-minLon)*(W-margin*2);
+  const toY=lat=>margin+(1-(lat-minLat)/(maxLat-minLat))*(320-margin*2);
+  if(pontos.length>1){
+    ctx.strokeStyle='#2E8B57';ctx.lineWidth=2.5;ctx.setLineDash([6,4]);
+    ctx.beginPath();
+    pontos.forEach((p,i)=>{const x=toX(p.lon),y=toY(p.lat);i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);});
+    ctx.stroke(); ctx.setLineDash([]);
+    for(let i=1;i<pontos.length;i++){
+      const a=pontos[i-1],b=pontos[i];
+      const mx=(toX(a.lon)+toX(b.lon))/2,my=(toY(a.lat)+toY(b.lat))/2;
+      const dist=haversine(a,b);
+      const label=dist<1000?dist.toFixed(1)+'m':(dist/1000).toFixed(2)+'km';
+      ctx.fillStyle='rgba(255,255,255,.85)';ctx.beginPath();ctx.arc(mx,my,18,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#1A6B3A';ctx.font='bold 9px Arial';ctx.textAlign='center';ctx.fillText(label,mx,my+3);
+    }
+  }
+  pontos.forEach((p,i)=>{
+    const x=toX(p.lon),y=toY(p.lat);
+    ctx.fillStyle='#1A6B3A';ctx.beginPath();ctx.arc(x,y-8,10,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#FFFFFF';ctx.font='bold 9px Arial';ctx.textAlign='center';ctx.fillText(p.seq,x,y-5);
+    ctx.fillStyle='#1A6B3A';ctx.beginPath();ctx.moveTo(x-4,y-1);ctx.lineTo(x+4,y-1);ctx.lineTo(x,y+6);ctx.closePath();ctx.fill();
+    const label=(p.label_id||'').slice(0,12);
+    if(label){
+      ctx.fillStyle='rgba(26,107,58,.85)';
+      ctx.font='9px Arial';
+      const tw=ctx.measureText(label).width+8;
+      ctx.fillRect(x-tw/2,y+8,tw,16);
+      ctx.fillStyle='#FFFFFF';ctx.fillText(label,x,y+20);
+    }
+    // Badge de fotos no mapa
+    const fc=p.fotos?p.fotos.length:0;
+    if(fc>0){
+      ctx.fillStyle='#4338CA';ctx.beginPath();ctx.arc(x+10,y-16,7,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#fff';ctx.font='bold 8px Arial';ctx.fillText(fc,x+10,y-13);
+    }
+  });
+  let totalDist=0;
+  for(let i=1;i<pontos.length;i++) totalDist+=haversine(pontos[i-1],pontos[i]);
+  const distTxt=totalDist<1000?totalDist.toFixed(1)+'m':(totalDist/1000).toFixed(3)+'km';
+  document.getElementById('mapa-resumo').textContent=`${pontos.length} pontos · Dist. total: ${distTxt}`;
+  if(pontos.length>1){
+    const distCard=document.getElementById('dist-card');
+    distCard.style.display='block';
+    const dl=document.getElementById('dist-list');
+    dl.innerHTML='';
+    for(let i=1;i<pontos.length;i++){
+      const d=haversine(pontos[i-1],pontos[i]);
+      const dStr=d<1000?d.toFixed(2)+' m':(d/1000).toFixed(4)+' km';
+      const row=document.createElement('div');
+      row.style.cssText='display:flex;align-items:center;gap:8px;font-size:12px;padding:4px 0;border-bottom:1px solid var(--cinza);';
+      row.innerHTML=`<span style="background:var(--verde);color:#fff;border-radius:50%;width:20px;height:20px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0;">${i}</span>
+        <span style="color:var(--cinza-esc);">${pontos[i-1].label_id||'#'+pontos[i-1].seq} → ${pontos[i].label_id||'#'+pontos[i].seq}</span>
+        <span style="margin-left:auto;font-weight:700;color:var(--verde);">📏 ${dStr}</span>`;
+      dl.appendChild(row);
+    }
+    const totRow=document.createElement('div');
+    totRow.style.cssText='font-size:13px;font-weight:700;color:var(--verde);padding-top:6px;';
+    totRow.textContent='Total: '+distTxt;
+    dl.appendChild(totRow);
+  }
+}
+
+// ═══════════════════════════════════════════
+// EXPORTAR EXCEL COM FOTOS (ExcelJS)
+// ═══════════════════════════════════════════
+async function carregarExcelJS(){
+  if(typeof ExcelJS!=='undefined') return true;
+  return new Promise((resolve)=>{
+    showProgress(true,'Carregando biblioteca Excel…',5);
+    const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    s.onload=()=>resolve(true);
+    s.onerror=()=>resolve(false);
+    document.head.appendChild(s);
+  });
+}
+
+async function exportXLSX(){
+  if(!pontos.length){ toast('Nenhum ponto para exportar'); return; }
+
+  // Carrega ExcelJS apenas agora, sob demanda
+  const ok = await carregarExcelJS();
+  if(!ok || typeof ExcelJS==='undefined'){
+    showProgress(false);
+    toast('⚠️ Sem internet para carregar o Excel. Exporte JSON agora e gere o Excel depois.');
+    return;
+  }
+
+  showProgress(true,'Iniciando…',0);
+
+  try{
+    const wb=new ExcelJS.Workbook();
+    wb.creator='EASY MAP';
+    wb.created=new Date();
+
+    // ── ABA 1: DADOS ──────────────────────────────
+    const wsDados=wb.addWorksheet('Dados',{views:[{state:'frozen',ySplit:1}]});
+    wsDados.columns=[
+      {header:'#',key:'seq',width:5},
+      {header:'ID / Nome',key:'label_id',width:22},
+      {header:'Tipo',key:'label_tipo',width:20},
+      {header:'Observação',key:'label_obs',width:28},
+      {header:'Latitude',key:'lat',width:16},
+      {header:'Longitude',key:'lon',width:16},
+      {header:'Precisão (m)',key:'accuracy',width:14},
+      {header:'Altitude (m)',key:'altitude',width:14},
+      {header:'Qtd Fotos',key:'qtd_fotos',width:12},
+      {header:'Dist. Anterior (m)',key:'dist',width:18},
+      {header:'Data/Hora',key:'timestamp',width:20},
+    ];
+    // Estilo cabeçalho
+    const hRow=wsDados.getRow(1);
+    hRow.eachCell(cell=>{
+      cell.font={name:'Arial',bold:true,color:{argb:'FFFFFFFF'},size:11};
+      cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF1A6B3A'}};
+      cell.alignment={horizontal:'center',vertical:'middle',wrapText:true};
+      cell.border={bottom:{style:'thin',color:{argb:'FF4CAF78'}}};
+    });
+    hRow.height=22;
+
+    pontos.forEach((p,i)=>{
+      const dist=i>0?haversine(pontos[i-1],p):null;
+      const row=wsDados.addRow({
+        seq:p.seq, label_id:p.label_id, label_tipo:p.label_tipo||'',
+        label_obs:p.label_obs||'', lat:p.lat, lon:p.lon,
+        accuracy:p.accuracy, altitude:p.altitude!=null?p.altitude:'',
+        qtd_fotos:p.fotos?p.fotos.length:0,
+        dist:dist!=null?Math.round(dist*100)/100:'',
+        timestamp:new Date(p.timestamp).toLocaleString('pt-BR')
+      });
+      row.height=18;
+      const bg=i%2===0?'FFF4F6F4':'FFFFFFFF';
+      row.eachCell(cell=>{
+        cell.font={name:'Arial',size:10};
+        cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:bg}};
+        cell.alignment={vertical:'middle',wrapText:true};
+      });
+      // Lat/Lon com mais casas
+      row.getCell('lat').numFmt='0.0000000';
+      row.getCell('lon').numFmt='0.0000000';
+      // Destaque qtd fotos
+      const fc=row.getCell('qtd_fotos');
+      fc.font={name:'Arial',size:10,bold:true,color:{argb:'FF4338CA'}};
+    });
+
+    showProgress(true,'Aba Dados criada…',20);
+
+    // ── ABA 2: FOTOS ──────────────────────────────
+    const wsFotos=wb.addWorksheet('Fotos');
+    // Cabeçalho
+    ['#','ID / Nome','Tipo','Lat','Lon','Nº Foto','Imagem'].forEach((h,ci)=>{
+      const cell=wsFotos.getCell(1,ci+1);
+      cell.value=h;
+      cell.font={name:'Arial',bold:true,color:{argb:'FFFFFFFF'},size:11};
+      cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF1A6B3A'}};
+      cell.alignment={horizontal:'center',vertical:'middle'};
+    });
+    wsFotos.getRow(1).height=22;
+    wsFotos.getColumn(1).width=5;
+    wsFotos.getColumn(2).width=22;
+    wsFotos.getColumn(3).width=18;
+    wsFotos.getColumn(4).width=16;
+    wsFotos.getColumn(5).width=16;
+    wsFotos.getColumn(6).width=10;
+    wsFotos.getColumn(7).width=32; // coluna da imagem
+
+    let rowNum=2;
+    const totalFotos=pontos.reduce((acc,p)=>acc+(p.fotos?p.fotos.length:0),0);
+    let fotoProcessada=0;
+
+    for(const p of pontos){
+      const fotos=p.fotos||[];
+      if(!fotos.length){
+        // Ponto sem foto
+        const row=wsFotos.getRow(rowNum);
+        row.getCell(1).value=p.seq;
+        row.getCell(2).value=p.label_id;
+        row.getCell(3).value=p.label_tipo||'';
+        row.getCell(4).value=p.lat;
+        row.getCell(5).value=p.lon;
+        row.getCell(6).value='—';
+        row.getCell(7).value='(sem foto)';
+        row.height=20;
+        rowNum++;
+        continue;
+      }
+      for(let fi=0;fi<fotos.length;fi++){
+        const pct=20+Math.round((fotoProcessada/Math.max(totalFotos,1))*70);
+        showProgress(true,`Foto ${fotoProcessada+1} de ${totalFotos}…`,pct);
+        // Aguarda microtask para não travar UI
+        await new Promise(r=>setTimeout(r,0));
+
+        const row=wsFotos.getRow(rowNum);
+        row.getCell(1).value=p.seq;
+        row.getCell(2).value=p.label_id;
+        row.getCell(3).value=p.label_tipo||'';
+        row.getCell(4).value=p.lat;
+        row.getCell(5).value=p.lon;
+        row.getCell(6).value=fi+1;
+
+        // Estilo das células de texto
+        for(let ci=1;ci<=6;ci++){
+          const cell=row.getCell(ci);
+          cell.font={name:'Arial',size:10};
+          cell.alignment={vertical:'middle'};
+          if(ci===4||ci===5) cell.numFmt='0.0000000';
+        }
+
+        // Embutir imagem
+        try{
+          const base64=fotos[fi].split(',')[1];
+          const imgId=wb.addImage({base64,extension:'jpeg'});
+          const IMG_H=120; // px altura visual
+          const rowH=Math.round(IMG_H*0.75); // pts
+          row.height=rowH;
+
+          wsFotos.addImage(imgId,{
+            tl:{col:6,row:rowNum-1},       // col 7 (0-indexed = 6), row 0-indexed
+            br:{col:7,row:rowNum},
+            editAs:'oneCell'
+          });
+        }catch(e){
+          row.getCell(7).value='(erro ao embutir foto)';
+          row.height=20;
+        }
+
+        // Zebra
+        const bg=fi%2===0?'FFEEF2FF':'FFFFFFFF';
+        for(let ci=1;ci<=6;ci++){
+          row.getCell(ci).fill={type:'pattern',pattern:'solid',fgColor:{argb:bg}};
+        }
+
+        rowNum++;
+        fotoProcessada++;
+      }
+    }
+
+    showProgress(true,'Gerando arquivo…',95);
+    await new Promise(r=>setTimeout(r,10));
+
+    // ── ABA 3: RESUMO DISTÂNCIAS ──────────────────
+    const wsDist=wb.addWorksheet('Distâncias');
+    ['De','Para','Distância (m)','Distância (km)'].forEach((h,ci)=>{
+      const cell=wsDist.getCell(1,ci+1);
+      cell.value=h;
+      cell.font={name:'Arial',bold:true,color:{argb:'FFFFFFFF'},size:11};
+      cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF1A6B3A'}};
+      cell.alignment={horizontal:'center',vertical:'middle'};
+    });
+    wsDist.getRow(1).height=22;
+    [18,18,16,16].forEach((w,i)=>wsDist.getColumn(i+1).width=w);
+    let totalM=0;
+    for(let i=1;i<pontos.length;i++){
+      const d=haversine(pontos[i-1],pontos[i]);
+      totalM+=d;
+      const r=wsDist.addRow([pontos[i-1].label_id,pontos[i].label_id,
+        Math.round(d*100)/100,(d/1000).toFixed(4)]);
+      r.height=18;
+      const bg=i%2===0?'FFF4F6F4':'FFFFFFFF';
+      r.eachCell(c=>{c.font={name:'Arial',size:10};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:bg}};c.alignment={vertical:'middle'};});
+    }
+    if(pontos.length>1){
+      const totRow=wsDist.addRow(['TOTAL','',Math.round(totalM*100)/100,(totalM/1000).toFixed(4)]);
+      totRow.eachCell(c=>{
+        c.font={name:'Arial',bold:true,size:10,color:{argb:'FF1A6B3A'}};
+        c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE8F5ED'}};
+      });
+    }
+
+    // Gerar arquivo
+    const buf=await wb.xlsx.writeBuffer();
+    const blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url; a.download='EASY_MAP_'+dateStr()+'.xlsx';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(()=>URL.revokeObjectURL(url),2000);
+
+    showProgress(false);
+    toast(`✅ Excel exportado! ${totalFotos} foto(s) embutida(s) em ${pontos.length} ponto(s).`);
+
+  }catch(e){
+    showProgress(false);
+    toast('❌ Erro ao gerar Excel: '+e.message);
+    console.error(e);
+  }
+}
+
+function showProgress(show,label='',pct=0){
+  const ov=document.getElementById('progress-overlay');
+  ov.classList.toggle('show',show);
+  if(show){
+    document.getElementById('progress-label').textContent=label;
+    document.getElementById('progress-bar-fill').style.width=pct+'%';
+  }
+}
+
+// ═══════════════════════════════════════════
+// EXPORTAR KML
+// ═══════════════════════════════════════════
+function exportKML(){
+  if(!pontos.length){ toast('Nenhum ponto para exportar'); return; }
+  let kml=`<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n  <name>EASY MAP – ${dateStr()}</name>\n  <Style id="pinVerde"><IconStyle><color>ff3a6b1a</color><scale>1.2</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/grn-circle.png</href></Icon></IconStyle></Style>\n  <Placemark><name>Percurso</name><Style><LineStyle><color>ff3a6b1a</color><width>2</width></LineStyle></Style><LineString><altitudeMode>clampToGround</altitudeMode><coordinates>${pontos.map(p=>`${p.lon.toFixed(8)},${p.lat.toFixed(8)},0`).join('\n')}</coordinates></LineString></Placemark>`;
+  pontos.forEach((p,i)=>{
+    const dist=i>0?haversine(pontos[i-1],p).toFixed(2)+' m':'–';
+    kml+=`\n  <Placemark><name>${escXML(p.label_id||'#'+p.seq)}</name><description><![CDATA[Tipo: ${p.label_tipo||'–'}<br/>Obs: ${p.label_obs||'–'}<br/>Fotos: ${p.fotos?p.fotos.length:0}<br/>Precisão: ±${p.accuracy}m<br/>Dist. anterior: ${dist}<br/>${new Date(p.timestamp).toLocaleString('pt-BR')}]]></description><styleUrl>#pinVerde</styleUrl><Point><coordinates>${p.lon.toFixed(8)},${p.lat.toFixed(8)},${p.altitude||0}</coordinates></Point></Placemark>`;
+  });
+  kml+='\n</Document>\n</kml>';
+  download('EASY_MAP_'+dateStr()+'.kml',kml,'application/vnd.google-earth.kml+xml');
+  toast('✅ KML exportado!');
+}
+
+// ═══════════════════════════════════════════
+// EXPORTAR / IMPORTAR JSON
+// ═══════════════════════════════════════════
+function exportJSON(){
+  if(!pontos.length){ toast('Nenhum ponto para exportar'); return; }
+  const data=JSON.stringify({version:2,exported:new Date().toISOString(),pontos},null,2);
+  download('EASY_MAP_BACKUP_'+dateStr()+'.json',data,'application/json');
+  toast('✅ JSON exportado (inclui fotos)!');
+}
+function importJSON(evt){
+  const file=evt.target.files[0]; if(!file) return;
+  const reader=new FileReader();
+  reader.onload=e=>{
+    try{
+      const data=JSON.parse(e.target.result);
+      const novos=data.pontos||data;
+      if(!Array.isArray(novos)) throw new Error('Formato inválido');
+      pontos=[...pontos,...novos];
+      pontos.forEach((p,i)=>p.seq=i+1);
+      salvarPontos(); atualizarBadge();
+      toast(`✅ ${novos.length} pontos importados!`);
+    }catch(err){ toast('❌ Erro ao importar: '+err.message); }
+  };
+  reader.readAsText(file);
+}
+
+// ═══════════════════════════════════════════
+// UTILITÁRIOS
+// ═══════════════════════════════════════════
+function haversine(a,b){
+  const R=6371000;
+  const φ1=a.lat*Math.PI/180,φ2=b.lat*Math.PI/180;
+  const Δφ=(b.lat-a.lat)*Math.PI/180,Δλ=(b.lon-a.lon)*Math.PI/180;
+  const x=Math.sin(Δφ/2)**2+Math.cos(φ1)*Math.cos(φ2)*Math.sin(Δλ/2)**2;
+  return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
+}
+function roundRect(ctx,x,y,w,h,r){
+  r=Math.min(r,w/2,h/2);
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.lineTo(x+w-r,y);
+  ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r);
+  ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h);
+  ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r);
+  ctx.quadraticCurveTo(x,y,x+r,y);
+  ctx.closePath();
+}
+function salvarPontos(){
+  // Salva sem as fotos (base64 é muito grande para localStorage)
+  // Fotos ficam apenas em memória durante a sessão; para persistir use exportar JSON
+  const semFoto=pontos.map(p=>({...p,fotos:[]}));
+  try{ localStorage.setItem('easymap_pontos',JSON.stringify(semFoto)); }catch(e){}
+}
+function atualizarBadge(){ document.getElementById('total-badge').textContent=pontos.length+' pts'; }
+function limparCampos(){ ['f-id','f-tipo','f-obs'].forEach(id=>document.getElementById(id).value=''); }
+function toast(msg,duration=3000){
+  const el=document.getElementById('toast');
+  el.textContent=msg; el.classList.add('show');
+  setTimeout(()=>el.classList.remove('show'),duration);
+}
+function download(filename,content,type){
+  const blob=new Blob([content],{type});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url; a.download=filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function dateStr(){ return new Date().toISOString().slice(0,10); }
+function escHTML(s){ return(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function escXML(s){ return(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ═══════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════
+function fecharBannerGaleria(){
+  document.getElementById('banner-galeria').style.display='none';
+  localStorage.setItem('easymap_banner_galeria','ok');
+}
+
+window.addEventListener('DOMContentLoaded',()=>{
+  const saved=JSON.parse(localStorage.getItem('easymap_pontos')||'[]');
+  pontos=saved;
+  atualizarBadge();
+  startCamera();
+  startGPS();
+
+  // Configura canvas do mini-gráfico GPS com largura real
+  const grafEl = document.getElementById('gps-grafico');
+  if(grafEl){ grafEl.width = grafEl.offsetWidth || 300; }
+
+  // Mostrar banner galeria se primeira vez
+  if(!localStorage.getItem('easymap_banner_galeria')){
+    document.getElementById('banner-galeria').style.display='block';
+  }
+
+  window.addEventListener('resize',()=>{
+    if(document.getElementById('view-mapa').classList.contains('active')) renderMapa();
+  });
+});
+</script>
+</body>
+</html>
